@@ -1,0 +1,188 @@
+import { readFile } from 'node:fs/promises'
+import { expect, test } from '@playwright/test'
+import type { Page, WebSocketRoute } from '@playwright/test'
+
+/** Replaces both exchanges with scripted sockets, so the tests never depend on the network. */
+async function mockExchanges(page: Page) {
+  const binance: WebSocketRoute[] = []
+  let online = true
+  await page.routeWebSocket(/binance/, (ws) => {
+    if (!online) {
+      void ws.close()
+      return
+    }
+    binance.push(ws)
+    const prices = { BTCUSDT: 45_000, ETHUSDT: 1_500, SOLUSDT: 57, DOGEUSDT: 0.048 }
+    let n = 0
+    const timer = setInterval(() => {
+      for (const [s, price] of Object.entries(prices)) {
+        const p = (price * (1 + Math.sin(n / 9) * 0.0005)).toFixed(6)
+        const data = { e: 'aggTrade', s, p, q: '0.5', T: n, m: n % 3 === 0 }
+        ws.send(JSON.stringify({ stream: `${s.toLowerCase()}@aggTrade`, data }))
+      }
+      n++
+    }, 200)
+    ws.onClose(() => clearInterval(timer))
+  })
+  await page.routeWebSocket(/hyperliquid/, (ws) => {
+    ws.onMessage((message) => {
+      if (!String(message).includes('subscribe')) return
+      const timer = setInterval(() => {
+        const row = { coin: 'HYPE', side: 'B', px: '64.5', sz: '2', time: 1 }
+        ws.send(JSON.stringify({ channel: 'trades', data: [row] }))
+      }, 200)
+      ws.onClose(() => clearInterval(timer))
+    })
+  })
+  return {
+    goOffline: async () => {
+      online = false
+      await Promise.all(binance.map((ws) => ws.close()))
+    },
+  }
+}
+
+function collectErrors(page: Page): string[] {
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text())
+  })
+  return errors
+}
+
+const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
+
+/** Current meter reading of a channel, 0..1. */
+const level = (page: Page, id: string) =>
+  page.getByTestId(`level-${id}`).evaluate((el) => Number(/scaleX\(([\d.]+)\)/.exec((el as HTMLElement).style.transform)?.[1]))
+
+async function startSimulation(page: Page) {
+  await page.getByRole('radio', { name: 'Simulation' }).click()
+  await expect(page.getByTestId('price-BTC')).not.toHaveText('—')
+  await button(page, 'Play').click()
+  await expect(button(page, 'Stop')).toBeVisible()
+}
+
+
+test('plays audible music from live data and stops', async ({ page }) => {
+  const errors = collectErrors(page)
+  await mockExchanges(page)
+  await page.goto('/')
+  await expect(page).toHaveTitle('Crypto FM')
+  await expect(page.getByRole('radio', { name: 'Live' })).toBeChecked()
+  await expect(page.getByTestId('status-binance')).toHaveAttribute('data-state', 'open')
+  await expect(page.getByTestId('status-hyperliquid')).toHaveAttribute('data-state', 'open')
+  await expect(page.getByTestId('price-BTC')).toContainText('45,0')
+  await expect(page.getByTestId('price-HYPE')).toHaveText('64.500')
+
+  await button(page, 'Play').click()
+  await expect.poll(() => level(page, 'perc')).toBeGreaterThan(0.05)
+  await expect.poll(() => level(page, 'bass'), { timeout: 10_000 }).toBeGreaterThan(0.02)
+  await button(page, 'Stop').click()
+  await expect(button(page, 'Play')).toBeVisible()
+  await expect.poll(() => level(page, 'perc')).toBeLessThan(0.02)
+  expect(errors).toEqual([])
+})
+
+test('reports a lost connection, reconnects on its own schedule and never switches to simulation', async ({ page }) => {
+  const exchanges = await mockExchanges(page)
+  await page.goto('/')
+  await expect(page.getByTestId('price-BTC')).toContainText('45,0')
+  await exchanges.goOffline()
+  await expect(page.getByTestId('status-binance')).toHaveAttribute('data-state', 'reconnecting')
+  await expect(page.getByRole('radio', { name: 'Live' })).toBeChecked()
+  await expect(page.getByText('Generated prices, not market data')).toBeHidden()
+})
+
+test('labels simulated data and returns to live', async ({ page }) => {
+  await mockExchanges(page)
+  await page.goto('/')
+  await page.getByRole('radio', { name: 'Simulation' }).click()
+  await expect(page.getByText('Generated prices, not market data')).toBeVisible()
+  await expect(page.getByTestId('price-BTC')).toContainText(/^(59|60),/)
+  await page.getByRole('radio', { name: 'Live' }).click()
+  await expect(page.getByText('Generated prices, not market data')).toBeHidden()
+  await expect(page.getByTestId('price-BTC')).toContainText('45,0')
+})
+
+test('mutes and solos channels', async ({ page }) => {
+  await mockExchanges(page)
+  await page.goto('/')
+  await startSimulation(page)
+  await expect.poll(() => level(page, 'perc')).toBeGreaterThan(0.05)
+  await button(page, 'Mute Percussion').click()
+  await expect(button(page, 'Mute Percussion')).toHaveAttribute('aria-pressed', 'true')
+  await expect.poll(() => level(page, 'perc')).toBeLessThan(0.02)
+  await button(page, 'Mute Percussion').click()
+  await expect.poll(() => level(page, 'perc')).toBeGreaterThan(0.05)
+  await button(page, 'Solo Bassline').click()
+  await expect.poll(() => level(page, 'perc')).toBeLessThan(0.02)
+})
+
+test('changes preset, key and tempo while playing', async ({ page }) => {
+  const errors = collectErrors(page)
+  await mockExchanges(page)
+  await page.goto('/')
+  await startSimulation(page)
+  const bpm = async () => Number(await page.getByTestId('bpm').textContent())
+  for (const [name, min, max] of [
+    ['Deep House', 115, 124],
+    ['Ambient', 60, 85],
+    ['Dark Techno', 125, 138],
+    ['Cyberpunk', 90, 115],
+    ['Minimal Techno', 120, 128],
+  ] as const) {
+    await page.getByRole('radio', { name }).click()
+    await expect.poll(async () => (await bpm()) >= min && (await bpm()) <= max).toBe(true)
+  }
+  await page.getByLabel('Key', { exact: true }).selectOption({ label: 'E' })
+  await page.getByLabel('Scale', { exact: true }).selectOption({ label: 'Dorian' })
+  await page.getByLabel('Tempo', { exact: true }).fill('121')
+  await expect(button(page, 'Tempo follows market volatility')).toHaveAttribute('aria-pressed', 'false')
+  await expect.poll(bpm).toBe(121)
+  await expect.poll(() => level(page, 'perc')).toBeGreaterThan(0.05)
+  expect(errors).toEqual([])
+})
+
+test('records a take and exports audio and MIDI', async ({ page }) => {
+  await mockExchanges(page)
+  await page.goto('/')
+  await page.getByRole('radio', { name: 'Simulation' }).click()
+  await button(page, 'Record').click()
+  await expect(button(page, 'Finish recording')).toBeVisible()
+  await page.waitForTimeout(3_000)
+  await button(page, 'Finish recording').click()
+
+  const save = async (name: string) => {
+    const [download] = await Promise.all([page.waitForEvent('download'), button(page, name).click()])
+    return { name: download.suggestedFilename(), data: await readFile(await download.path()) }
+  }
+  const midi = await save('MIDI')
+  expect(midi.name).toMatch(/\.mid$/)
+  expect(midi.data.subarray(0, 4).toString()).toBe('MThd')
+  expect(midi.data.readUInt16BE(10)).toBe(7) // tempo track + six instruments
+  const wav = await save('WAV')
+  expect(wav.name).toMatch(/\.wav$/)
+  expect(wav.data.subarray(8, 12).toString()).toBe('WAVE')
+  expect(wav.data.length).toBeGreaterThan(200_000)
+})
+
+test('explains what changed the music', async ({ page }) => {
+  await mockExchanges(page)
+  await page.goto('/')
+  await page.getByRole('radio', { name: 'Simulation' }).click()
+  const log = page.getByRole('region', { name: 'Event log' })
+  await expect(log.getByRole('listitem').filter({ hasText: '→' }).first()).toBeVisible({ timeout: 15_000 })
+  await expect.poll(() => log.getByRole('listitem').count(), { timeout: 15_000 }).toBe(4)
+  await log.getByRole('button', { name: /Show all/ }).click()
+  await expect(log.getByRole('button', { name: 'Show less' })).toHaveAttribute('aria-expanded', 'true')
+})
+
+test('fits a phone screen', async ({ page }) => {
+  await mockExchanges(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/')
+  await expect(button(page, 'Play')).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
+})
