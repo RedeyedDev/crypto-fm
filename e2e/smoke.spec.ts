@@ -269,6 +269,27 @@ test('shows sponsors only where they are booked and never over the music', async
   await expect(offAir).toBeVisible()
 })
 
+test('shows how many people are listening', async ({ page }) => {
+  await mockExchanges(page)
+  const asked: string[] = []
+  await page.route('**/listeners?*', (route) => {
+    asked.push(new URL(route.request().url()).search)
+    return route.fulfill({ contentType: 'text/event-stream', body: 'data: 1204\n\n' })
+  })
+  await page.goto('/')
+  await expect(page.getByText('1,204 listening')).toBeVisible()
+  await startSimulation(page)
+  await expect.poll(() => asked.at(-1)).toBe('?playing=1')
+})
+
+test('shows no listener count when the counter does not answer', async ({ page }) => {
+  await mockExchanges(page)
+  await page.route('**/listeners?*', (route) => route.fulfill({ status: 503 }))
+  await page.goto('/')
+  await startSimulation(page)
+  await expect(page.getByText(/listening$/)).toHaveCount(0)
+})
+
 test('fits a phone screen', async ({ page }) => {
   await mockExchanges(page)
   await page.setViewportSize({ width: 390, height: 844 })

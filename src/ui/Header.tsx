@@ -26,6 +26,7 @@ export function Header({ view }: { view: View }) {
         </h1>
       )}
       <Tally />
+      <Listeners />
       <div className="order-last flex w-full flex-wrap items-center justify-between gap-x-5 gap-y-2 rack:order-none rack:ml-auto rack:w-auto">
         <Connections />
         <ModeSwitch />
@@ -67,6 +68,17 @@ function Tally() {
     <span role="status" className={`cond flex h-9 items-center border px-3 text-xl transition-colors ${tone}`}>
       {text}
     </span>
+  )
+}
+
+/** How many people are playing the station right now. Hidden when nobody is or the number is unknown. */
+function Listeners() {
+  const count = useStation((s) => s.listeners)
+  if (!count) return null
+  return (
+    <p className="arrive whitespace-nowrap text-dim">
+      <span className="fig font-semibold text-text">{count.toLocaleString('en-US')}</span> listening
+    </p>
   )
 }
 

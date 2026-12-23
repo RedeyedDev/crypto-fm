@@ -30,6 +30,24 @@ Open the printed address and press **Play** (or Space). Browsers only allow soun
 
 Every push to `main` runs lint, type check and unit tests, builds the app and publishes it to GitHub Pages (`.github/workflows/deploy-pages.yml`). In the repository settings, Pages must use "GitHub Actions" as its source.
 
+### Listener counter
+
+"12 listening" in the header is the number of open pages that are playing right now. It needs a small server, because the pages cannot see each other. The development server includes it. In production:
+
+1. Run `npm run listeners` next to the site (Node 22.18 or newer, no dependencies, port from `PORT`, default 8787).
+2. Forward `/listeners` to it. For nginx:
+   ```nginx
+   location = /listeners {
+     proxy_pass http://127.0.0.1:8787;
+     proxy_http_version 1.1;
+     proxy_set_header Connection "";
+     proxy_read_timeout 1h;
+   }
+   ```
+3. Build with `VITE_LISTENERS_URL=/listeners npm run build`.
+
+Without `VITE_LISTENERS_URL`, or while the server does not answer, no number is shown. The counter stores nothing: no cookies, identifiers or addresses. It counts pages, not people, so two tabs are two listeners, and it does not defend itself against someone opening many connections on purpose; limit connections per address in the proxy if that matters.
+
 ## Two views, one station
 
 - **Listen** is the radio: the wordmark, the visualizer, the genre dial, the five coins and the transport.
@@ -125,7 +143,8 @@ market/providers ─ trades ─► market/normalize ─ snapshot ─► music/ma
 | `src/audio/` | Step sequencer, mixer rules, Tone.js voices and effects. |
 | `src/recording/` | Takes, MIDI file writer, WAV encoder, Web MIDI output. |
 | `src/store/` | Application state (Zustand), data only. |
-| `src/app/` | `Station`, the controller that connects the modules. |
+| `src/app/` | `Station`, the controller that connects the modules, and the client of the listener counter. |
+| `server/` | The listener counter. The only part that runs on a server, and optional. |
 | `src/ui/` | React components. They read the store and call `Station`. `ListenView` and `StudioView` share the header and the transport. |
 
 Decisions worth knowing:

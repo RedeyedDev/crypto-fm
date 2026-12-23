@@ -54,6 +54,9 @@ export interface StationState {
   /** The take that has just been finished, until it is dismissed or the next one starts. */
   latestTakeId: number | null
 
+  /** Pages playing right now, this one included. Null while the counter cannot be reached. */
+  listeners: number | null
+
   midiEnabled: boolean
   midiPorts: MidiPort[]
   midiPortId: string | null
@@ -88,6 +91,7 @@ export function initialState(): StationState {
     takes: [],
     savedTakeIds: [],
     latestTakeId: null,
+    listeners: null,
     midiEnabled: false,
     midiPorts: [],
     midiPortId: null,
