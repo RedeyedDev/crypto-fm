@@ -8,6 +8,7 @@ import { handleRadioKeys } from './radioKeys'
 import { StationSponsor } from './SponsorSlots'
 import { SPONSORS } from './sponsors'
 import { useStationController } from './stationContext'
+import { useSponsorTurn } from './useSponsorTurn'
 
 /** From slow to fast, so the dial reads like a tuning scale in BPM. */
 const DIAL = [...PRESETS].sort((a, b) => a.bpmRange[0] - b.bpmRange[0])
@@ -79,7 +80,7 @@ interface StopProps {
 function StationStop({ preset, active, tuning, onSelect }: StopProps) {
   const [min, max] = preset.bpmRange
   const ticks = Array.from({ length: max - min + 1 }, (_, i) => min + i)
-  const sponsor = SPONSORS.stations[preset.id]
+  const { sponsor, hold } = useSponsorTurn(SPONSORS.stations[preset.id])
   return (
     <div className="flex min-w-0 flex-col border-l border-line first:border-l-0 rack:first:[--inset:1.5rem]">
       <button
@@ -101,7 +102,7 @@ function StationStop({ preset, active, tuning, onSelect }: StopProps) {
         <span className="cond pr-2 pl-(--inset,0.75rem) text-2xl whitespace-nowrap lg:text-[1.75rem]">{preset.name}</span>
         <span className="fig mt-1 pr-2 pl-(--inset,0.75rem) text-xs text-dim">{tuning ? 'Tuning in on the next bar' : `${min}–${max} BPM`}</span>
       </button>
-      {sponsor && <StationSponsor sponsor={sponsor} />}
+      {sponsor && <StationSponsor sponsor={sponsor} hold={hold} />}
     </div>
   )
 }

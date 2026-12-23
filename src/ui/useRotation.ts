@@ -27,5 +27,6 @@ export function useRotation<T>(items: readonly T[], seconds: number) {
     onFocus: (event: FocusEvent<HTMLElement>) => setHeld(event.currentTarget.matches(':focus-visible')),
     onBlur: () => setHeld(false),
   }
-  return { item: items[index] as T | undefined, hold }
+  // The list may have become shorter since the last turn.
+  return { item: items[index % count] as T | undefined, hold }
 }

@@ -1,18 +1,19 @@
 import type { ComponentProps } from 'react'
 import { useStation } from '../store/station'
-import { SPONSORS, TURN_SECONDS } from './sponsors'
+import { SPONSORS } from './sponsors'
 import type { Sponsor } from './sponsors'
-import { useRotation } from './useRotation'
+import { useSponsorTurn } from './useSponsorTurn'
 
 /** `sponsored` tells search engines that the link is paid. */
 function SponsorLink({ sponsor, ...rest }: { sponsor: Sponsor } & ComponentProps<'a'>) {
   return <a href={sponsor.url} target="_blank" rel="sponsored noopener" {...rest} />
 }
 
-export function StationSponsor({ sponsor }: { sponsor: Sponsor }) {
+export function StationSponsor({ sponsor, hold }: { sponsor: Sponsor; hold: ComponentProps<'a'> }) {
   return (
     <SponsorLink
       sponsor={sponsor}
+      {...hold}
       className="block truncate pr-2 pb-3 pl-(--inset,0.75rem) text-xs text-dim hover:text-text focus-visible:-outline-offset-2"
     >
       Sponsor: <span className="font-semibold text-text">{sponsor.name}</span>
@@ -26,7 +27,7 @@ export function OffAirSponsor() {
 }
 
 function OffAirTurns() {
-  const { item: sponsor, hold } = useRotation(SPONSORS.offAir, TURN_SECONDS)
+  const { sponsor, hold } = useSponsorTurn(SPONSORS.offAir)
   if (!sponsor) return null
   return (
     <SponsorLink
@@ -55,7 +56,7 @@ export function OnAirSponsor() {
 }
 
 function OnAirTurns() {
-  const { item: sponsor, hold } = useRotation(SPONSORS.onAir, TURN_SECONDS)
+  const { sponsor, hold } = useSponsorTurn(SPONSORS.onAir)
   if (!sponsor) return null
   return (
     <SponsorLink
