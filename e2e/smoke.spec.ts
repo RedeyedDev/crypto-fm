@@ -251,6 +251,24 @@ test('holds the wordmark still when reduced motion is requested', async ({ page 
   expect(await wave()).toBe(before)
 })
 
+test('shows sponsors only where they are booked and never over the music', async ({ page }) => {
+  await mockExchanges(page)
+  await page.goto('/')
+  await expect(button(page, 'Play')).toBeVisible()
+  await expect(page.getByText('Sponsor', { exact: false })).toHaveCount(0)
+
+  await page.goto('/?sponsors=demo')
+  const offAir = page.getByRole('link', { name: /Analog bass machines/ })
+  await expect(offAir).toBeVisible()
+  await expect(offAir).toHaveAttribute('target', '_blank')
+  await expect(offAir).toHaveAttribute('rel', /sponsored/)
+  await startSimulation(page)
+  await expect(offAir).toBeHidden()
+  await expect(page.getByRole('link', { name: 'Sponsor: Sample Records' })).toBeVisible()
+  await button(page, 'Stop').click()
+  await expect(offAir).toBeVisible()
+})
+
 test('fits a phone screen', async ({ page }) => {
   await mockExchanges(page)
   await page.setViewportSize({ width: 390, height: 844 })

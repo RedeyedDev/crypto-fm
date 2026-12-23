@@ -5,6 +5,8 @@ import type { PresetDefinition, PresetId } from '../music/presets'
 import type { BarPattern } from '../music/types'
 import { useStation } from '../store/station'
 import { handleRadioKeys } from './radioKeys'
+import { StationSponsor } from './SponsorSlots'
+import { SPONSORS } from './sponsors'
 import { useStationController } from './stationContext'
 
 /** From slow to fast, so the dial reads like a tuning scale in BPM. */
@@ -77,25 +79,29 @@ interface StopProps {
 function StationStop({ preset, active, tuning, onSelect }: StopProps) {
   const [min, max] = preset.bpmRange
   const ticks = Array.from({ length: max - min + 1 }, (_, i) => min + i)
+  const sponsor = SPONSORS.stations[preset.id]
   return (
-    <button
-      type="button"
-      role="radio"
-      aria-checked={active}
-      aria-label={`${preset.name}, ${min} to ${max} BPM`}
-      tabIndex={active ? 0 : -1}
-      onClick={onSelect}
-      className={`flex flex-col border-l border-line pb-3 text-left transition-colors first:border-l-0 rack:first:[--inset:1.5rem] focus-visible:-outline-offset-2 ${
-        active ? 'text-text' : 'text-dim hover:bg-panel hover:text-text'
-      }`}
-    >
-      <span className="mb-2 flex h-7 w-full items-start justify-between" aria-hidden>
-        {ticks.map((tick) => (
-          <span key={tick} className={`w-px ${active ? 'bg-text' : 'bg-line'} ${tick % 5 === 0 ? 'h-5' : 'h-2.5'}`} />
-        ))}
-      </span>
-      <span className="cond pr-2 pl-(--inset,0.75rem) text-2xl whitespace-nowrap lg:text-[1.75rem]">{preset.name}</span>
-      <span className="fig mt-1 pr-2 pl-(--inset,0.75rem) text-xs text-dim">{tuning ? 'Tuning in on the next bar' : `${min}–${max} BPM`}</span>
-    </button>
+    <div className="flex min-w-0 flex-col border-l border-line first:border-l-0 rack:first:[--inset:1.5rem]">
+      <button
+        type="button"
+        role="radio"
+        aria-checked={active}
+        aria-label={`${preset.name}, ${min} to ${max} BPM`}
+        tabIndex={active ? 0 : -1}
+        onClick={onSelect}
+        className={`${sponsor ? 'pb-1' : 'pb-3'} flex grow flex-col text-left transition-colors focus-visible:-outline-offset-2 ${
+          active ? 'text-text' : 'text-dim hover:bg-panel hover:text-text'
+        }`}
+      >
+        <span className="mb-2 flex h-7 w-full items-start justify-between" aria-hidden>
+          {ticks.map((tick) => (
+            <span key={tick} className={`w-px ${active ? 'bg-text' : 'bg-line'} ${tick % 5 === 0 ? 'h-5' : 'h-2.5'}`} />
+          ))}
+        </span>
+        <span className="cond pr-2 pl-(--inset,0.75rem) text-2xl whitespace-nowrap lg:text-[1.75rem]">{preset.name}</span>
+        <span className="fig mt-1 pr-2 pl-(--inset,0.75rem) text-xs text-dim">{tuning ? 'Tuning in on the next bar' : `${min}–${max} BPM`}</span>
+      </button>
+      {sponsor && <StationSponsor sponsor={sponsor} />}
+    </div>
   )
 }

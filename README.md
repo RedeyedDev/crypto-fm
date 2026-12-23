@@ -96,6 +96,10 @@ Each route has a sensitivity control. ×0 disconnects it from the market, ×1 is
 
 A preset is a data file in `src/music/presets/` with its own patterns, harmony, sounds, effects and sensitivities. Loading one also loads its key and sensitivities. While music plays, the change happens on the next bar line.
 
+## Sponsors
+
+Sponsors are listed in `src/ui/sponsors.ts`: one line per station on the genre dial, and one large slot in Listen that is only visible while nothing plays. Empty slots take up no space. Every slot is labelled "Sponsor" and opens in a new tab. To see both slots with invented sponsors, run `npm run dev` and open `/?sponsors=demo`; the demo is not part of the production build.
+
 ## Recording and MIDI
 
 - **Record** captures audio and MIDI together, starting on the next bar line.
