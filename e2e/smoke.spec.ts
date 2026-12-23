@@ -157,7 +157,7 @@ test('records a take and exports audio and MIDI', async ({ page }) => {
   const save = async (name: string) => {
     const [download] = await Promise.all([
       page.waitForEvent('download'),
-      page.getByRole('region', { name: 'Recordings' }).getByRole('button', { name, exact: true }).click(),
+      page.getByRole('region', { name: 'Recordings' }).getByRole('button', { name: `Save ${name}`, exact: true }).click(),
     ])
     return { name: download.suggestedFilename(), data: await readFile(await download.path()) }
   }
@@ -180,15 +180,17 @@ test('offers a finished take in Listen and warns before it would be lost', async
   await page.waitForTimeout(1_000)
   await button(page, 'Stop').click()
   const notice = page.getByRole('group', { name: 'Finished recording' })
-  await expect(notice.getByRole('button', { name: 'WAV' })).toBeVisible()
+  await page.setViewportSize({ width: 360, height: 780 })
+  await expect(notice.getByRole('button', { name: 'Hide this message' })).toBeInViewport({ ratio: 1 })
+  await expect(notice.getByRole('button', { name: /^Save recording/ })).toBeVisible()
 
   const [dialog] = await Promise.all([page.waitForEvent('dialog'), page.close({ runBeforeUnload: true })])
   expect(dialog.type()).toBe('beforeunload')
   await dialog.dismiss()
 
-  const [download] = await Promise.all([page.waitForEvent('download'), notice.getByRole('button', { name: 'WAV' }).click()])
+  const [download] = await Promise.all([page.waitForEvent('download'), notice.getByRole('button', { name: /^Save recording/ }).click()])
   expect(download.suggestedFilename()).toMatch(/\.wav$/)
-  await expect(page.getByText('Downloaded. Also in Studio.')).toBeVisible()
+  await expect(notice.getByRole('button', { name: /^Saved/ })).toBeVisible()
   await notice.getByRole('button', { name: 'Hide this message' }).click()
   await expect(notice).toBeHidden()
   // Nothing left to lose: the page closes without a question.

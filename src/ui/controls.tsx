@@ -45,6 +45,15 @@ export function InputBar({ value, signed }: { value: number; signed: boolean }) 
   )
 }
 
+/** Marks every button that puts a file on the listener's disk. */
+export function DownloadIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 12 12" className={`shrink-0 fill-none stroke-current ${className ?? ''}`} strokeWidth="2" aria-hidden>
+      <path d="M6 0v8M2.5 4.500 6 8l3.500-3.500M0 11h12" />
+    </svg>
+  )
+}
+
 interface ToggleProps {
   pressed: boolean
   label: string

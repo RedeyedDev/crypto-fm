@@ -3,10 +3,10 @@ import { formatDuration } from '../lib/format'
 import type { MappingEvent } from '../music/mapper'
 import type { Take } from '../recording/takeRecorder'
 import { useStation } from '../store/station'
-import { Fader, Toggle } from './controls'
+import { DownloadIcon, Fader, Toggle } from './controls'
 import { useStationController } from './stationContext'
-import { TakeDownloads } from './TakeDownloads'
 import { useNow } from './useNow'
+import { useWavDownload } from './useWavDownload'
 
 /** Transport and master volume. Stays in place in both views, so Play is always where it was. */
 export function Deck() {
@@ -52,13 +52,18 @@ function RecordButton() {
       pressed={recording !== 'idle'}
       label={label}
       on="border-rec text-text"
-      className="cond flex h-14 min-w-14 shrink-0 items-center justify-center gap-3 px-3 text-2xl text-text md:h-16 md:w-36"
+      className="cond flex h-14 min-w-14 shrink-0 items-center justify-center gap-3 px-3 text-2xl whitespace-nowrap text-text md:h-16 md:w-44"
       onClick={() => void station.toggleRecording()}
     >
       <span className={`size-3.5 rounded-full bg-rec ${recording === 'armed' ? 'blink' : ''}`} aria-hidden />
       {recording === 'idle' && <span className="max-md:hidden">Record</span>}
       {recording === 'armed' && 'Next bar'}
-      {recording === 'recording' && <span className="tabular-nums">{formatDuration(now - (since ?? now))}</span>}
+      {recording === 'recording' && (
+        <span className="tabular-nums">
+          <span className="max-md:hidden">Finish </span>
+          {formatDuration(now - (since ?? now))}
+        </span>
+      )}
     </Toggle>
   )
 }
@@ -105,24 +110,50 @@ function Caption() {
 function TakeNotice({ take }: { take: Take }) {
   const station = useStationController()
   const saved = useStation((s) => s.savedTakeIds.includes(take.id))
+  const wav = useWavDownload(take)
+  const action = wav.converting ? 'Saving' : saved ? 'Saved' : 'Save recording'
   return (
-    <CaptionBox
-      title={`Recorded ${formatDuration(take.durationMs)}`}
-      detail={saved ? 'Downloaded. Also in Studio.' : 'Lost when you close the tab.'}
+    <div
+      role="group"
+      aria-label="Finished recording"
+      className="arrive order-first flex w-full min-w-0 items-center gap-2 rack:order-none rack:w-auto rack:flex-1 rack:px-2"
     >
-      <div role="group" aria-label="Finished recording" className="flex shrink-0 items-center gap-2">
-        <TakeDownloads take={take} />
+      <button
+        type="button"
+        disabled={wav.converting}
+        onClick={take.audio ? wav.download : () => station.downloadMidi(take)}
+        className={`cond flex h-12 items-center justify-center gap-2 border border-text px-3 text-xl whitespace-nowrap md:gap-2.5 md:px-4 md:text-2xl transition-colors max-md:flex-1 ${
+          saved || wav.converting ? 'hover:bg-raised' : 'bg-text text-ink hover:bg-raised hover:text-text'
+        }`}
+      >
+        <DownloadIcon className="size-4" />
+        {action}
+        <span className="tabular-nums">{formatDuration(take.durationMs)}</span>
+      </button>
+      {take.audio && (
         <button
           type="button"
-          aria-label="Hide this message"
-          title="Hide this message"
-          className="size-9 text-dim hover:text-text"
-          onClick={() => station.dismissLatestTake()}
+          aria-label="Save MIDI"
+          title="Save MIDI"
+          onClick={() => station.downloadMidi(take)}
+          className="cond h-12 border border-line px-2.5 text-xl hover:border-dim md:px-3 md:text-2xl"
         >
-          ✕
+          MIDI
         </button>
-      </div>
-    </CaptionBox>
+      )}
+      <button
+        type="button"
+        aria-label="Hide this message"
+        title="Hide this message"
+        className="h-11 w-9 shrink-0 text-dim md:w-11 hover:text-text"
+        onClick={() => station.dismissLatestTake()}
+      >
+        ✕
+      </button>
+      <p className="min-w-0 truncate text-dim max-md:hidden rack:max-xl:hidden">
+        {saved ? 'Look in your downloads folder.' : 'Lost when you close the tab.'}
+      </p>
+    </div>
   )
 }
 
@@ -160,7 +191,7 @@ function MasterVolume() {
   const volume = useStation((s) => s.masterVolume)
   const text = `${Math.round(volume * 100)}%`
   return (
-    <div className="flex w-28 shrink-0 items-center gap-3 md:ml-auto md:w-72 rack:w-56">
+    <div className="flex w-24 shrink-0 items-center gap-3 md:ml-auto md:w-72 rack:w-56">
       <span className="text-dim max-md:hidden">Volume</span>
       <Fader label="Master volume" value={volume} valueText={text} onChange={(v) => station.setMasterVolume(v)} />
       <span className="fig w-10 shrink-0 text-right max-md:hidden">{text}</span>
