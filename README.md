@@ -137,7 +137,7 @@ The off-air slot shows the sponsor's name and `line`, a `logo`, or a finished pi
 
 Sponsors of one slot whose days overlap take turns: they change every 20 seconds, starting with a random one, and wait while the pointer is on the slot or the tab is hidden. Empty slots take up no space. Every slot is labelled "Sponsor" and opens in a new tab.
 
-To see the slots with invented sponsors, run `npm run dev` and open `/?sponsors=demo`; the demo is not part of the production build.
+To see the slots with invented sponsors, run `npm run dev` and open `/?sponsors=demo`, or `/?sponsors=none` for empty slots; neither is part of the production build.
 
 ## Recording and MIDI
 

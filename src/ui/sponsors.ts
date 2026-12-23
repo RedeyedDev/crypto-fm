@@ -35,11 +35,18 @@ export interface SponsorPlan {
 /** How long one sponsor stays before the next one takes over. */
 export const TURN_SECONDS = 20
 
+const SOVARIOUS: Sponsor = {
+  name: 'SoVarious',
+  url: 'https://sovarious.com/',
+  line: 'Software, in all its forms. Excellence, in every one.',
+  banner: 'sponsors/sovarious.webp',
+}
+
 /** Current sponsors. Slots without one take up no space. */
 export const BOOKED: SponsorPlan = {
   stations: {},
-  offAir: [],
-  onAir: [],
+  offAir: [SOVARIOUS],
+  onAir: [SOVARIOUS],
 }
 
 const SYNTHS: Sponsor = {
@@ -77,6 +84,9 @@ const DEMO: SponsorPlan = {
   onAir: [HEADPHONES, SYNTHS, RECORDS],
 }
 
-const demo = import.meta.env.DEV && new URLSearchParams(window.location.search).get('sponsors') === 'demo'
+const EMPTY: SponsorPlan = { stations: {}, offAir: [], onAir: [] }
 
-export const SPONSORS: SponsorPlan = demo ? DEMO : BOOKED
+/** In development, ?sponsors=demo shows every slot filled and ?sponsors=none shows every slot empty. */
+const preview = import.meta.env.DEV ? new URLSearchParams(window.location.search).get('sponsors') : null
+
+export const SPONSORS: SponsorPlan = preview === 'demo' ? DEMO : preview === 'none' ? EMPTY : BOOKED

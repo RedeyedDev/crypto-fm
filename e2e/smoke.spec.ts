@@ -251,9 +251,9 @@ test('holds the wordmark still when reduced motion is requested', async ({ page 
   expect(await wave()).toBe(before)
 })
 
-test('shows no sponsors unless they are booked', async ({ page }) => {
+test('leaves no trace of the sponsor slots when nothing is booked', async ({ page }) => {
   await mockExchanges(page)
-  await page.goto('/')
+  await page.goto('/?sponsors=none')
   await startSimulation(page)
   await expect(page.getByText('Sponsor', { exact: false })).toHaveCount(0)
   await button(page, 'Stop').click()
