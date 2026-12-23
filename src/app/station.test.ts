@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { channelGains } from '../audio/mixer'
 import { MarketFeed } from '../market/feed'
 import type { MarketDataProvider, ProviderHandlers } from '../market/types'
-import { initialState, useStation } from '../store/station'
+import { hasUnsavedTakes, initialState, useStation } from '../store/station'
 import { FakeEngine } from '../test/fakeEngine'
 import { Station } from './station'
 
@@ -209,6 +209,53 @@ describe('Station', () => {
       expect(s.engine.capturing).toBe(false)
       s.station.removeTake(state().takes[0].id)
       expect(state().takes).toEqual([])
+    })
+
+    it('announces a finished take until it is dismissed, deleted or followed by the next one', async () => {
+      const record = async () => {
+        await s.station.toggleRecording()
+        s.engine.advance(32)
+        await s.station.toggleRecording()
+      }
+      await record()
+      const first = state().takes[0].id
+      expect(state().latestTakeId).toBe(first)
+      s.station.dismissLatestTake()
+      expect(state().latestTakeId).toBeNull()
+      expect(state().takes).toHaveLength(1)
+
+      await record()
+      const second = state().takes[0].id
+      expect(state().latestTakeId).toBe(second)
+      await s.station.toggleRecording()
+      expect(state()).toMatchObject({ recording: 'armed', latestTakeId: null })
+      await s.station.toggleRecording()
+
+      await record()
+      s.station.removeTake(state().takes[0].id)
+      // The older takes are not announced again.
+      expect(state().latestTakeId).toBeNull()
+      expect(state().takes.map((take) => take.id)).toEqual([second, first])
+    })
+
+    it('knows which takes would be lost with the page', async () => {
+      vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:take', revokeObjectURL: () => {} }))
+      vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+      expect(hasUnsavedTakes(state())).toBe(false)
+      await s.station.toggleRecording()
+      s.engine.advance(32)
+      await s.station.stop()
+      expect(hasUnsavedTakes(state())).toBe(true)
+
+      const [take] = state().takes
+      s.station.downloadMidi(take)
+      await s.station.downloadWav(take)
+      expect(hasUnsavedTakes(state())).toBe(false)
+      expect(state().savedTakeIds).toEqual([take.id])
+      s.station.removeTake(take.id)
+      expect(state().savedTakeIds).toEqual([])
+      vi.restoreAllMocks()
+      vi.unstubAllGlobals()
     })
 
     it('disarms when audio cannot start', async () => {

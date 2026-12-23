@@ -6,12 +6,14 @@ import { Header } from './Header'
 import { ListenView } from './ListenView'
 import { StationContext } from './stationContext'
 import { StudioView } from './StudioView'
+import { useUnsavedWarning } from './useUnsavedWarning'
 import { useView } from './useView'
 
 export function App({ station }: { station: Station }) {
   const view = useView()
   const mode = useStation((s) => s.mode)
   useEffect(() => station.connect(), [station])
+  useUnsavedWarning()
 
   // Space plays and stops, as in any music software, unless a control has the focus.
   useEffect(() => {

@@ -194,6 +194,7 @@ export class Station {
       await this.finishRecording()
       return
     }
+    this.dismissLatestTake()
     this.recorder.arm()
     await this.play()
     if (useStation.getState().playback === 'stopped') await this.finishRecording()
@@ -201,20 +202,33 @@ export class Station {
 
   downloadMidi(take: Take): void {
     downloadBlob(new Blob([take.midi], { type: 'audio/midi' }), `${take.name}.mid`)
+    this.markSaved(take)
   }
 
   downloadAudio(take: Take): void {
-    if (take.audio) downloadBlob(take.audio, `${take.name}.${audioExtension(take.audio.type)}`)
+    if (!take.audio) return
+    downloadBlob(take.audio, `${take.name}.${audioExtension(take.audio.type)}`)
+    this.markSaved(take)
   }
 
   async downloadWav(take: Take): Promise<void> {
     if (!take.audio) return
     const { channels, sampleRate } = await this.engine.decode(take.audio)
     downloadBlob(new Blob([encodeWav(channels, sampleRate)], { type: 'audio/wav' }), `${take.name}.wav`)
+    this.markSaved(take)
   }
 
   removeTake(id: number): void {
-    useStation.setState((s) => ({ takes: s.takes.filter((t) => t.id !== id) }))
+    useStation.setState((s) => ({
+      takes: s.takes.filter((t) => t.id !== id),
+      savedTakeIds: s.savedTakeIds.filter((saved) => saved !== id),
+      latestTakeId: s.latestTakeId === id ? null : s.latestTakeId,
+    }))
+  }
+
+  /** Hides the notice about the finished take; the take itself stays in the list. */
+  dismissLatestTake(): void {
+    useStation.setState({ latestTakeId: null })
   }
 
   async setMidiEnabled(enabled: boolean): Promise<void> {
@@ -272,7 +286,11 @@ export class Station {
 
   private async finishRecording(): Promise<void> {
     const take = await this.recorder.finish()
-    if (take) useStation.setState((s) => ({ takes: [take, ...s.takes] }))
+    if (take) useStation.setState((s) => ({ takes: [take, ...s.takes], latestTakeId: take.id }))
+  }
+
+  private markSaved({ id }: Take): void {
+    useStation.setState((s) => (s.savedTakeIds.includes(id) ? s : { savedTakeIds: [...s.savedTakeIds, id] }))
   }
 
   /** Every session gets its own variations, chosen by the prices at the moment of pressing Play. */

@@ -1,10 +1,9 @@
-import { useState } from 'react'
 import { formatClock, formatDuration } from '../lib/format'
-import { audioExtension } from '../recording/takeRecorder'
 import type { Take } from '../recording/takeRecorder'
 import { useStation } from '../store/station'
 import { Select, Toggle } from './controls'
 import { useStationController } from './stationContext'
+import { TakeDownloads } from './TakeDownloads'
 
 export function Recordings() {
   const takes = useStation((s) => s.takes)
@@ -16,50 +15,28 @@ export function Recordings() {
           Record captures audio and MIDI together, starting on the next bar. MIDI files keep one track per instrument.
         </p>
       ) : (
-        <ul>
-          {takes.map((take) => (
-            <TakeRow key={take.id} take={take} />
-          ))}
-        </ul>
+        <>
+          <p className="mb-3 text-dim">Recordings stay in this tab until you close it. Download the ones you want to keep.</p>
+          <ul>
+            {takes.map((take) => (
+              <TakeRow key={take.id} take={take} />
+            ))}
+          </ul>
+        </>
       )}
       <MidiOut />
     </section>
   )
 }
 
-const LINK = 'h-9 border border-line px-3 font-semibold hover:border-dim disabled:text-dim'
-
 function TakeRow({ take }: { take: Take }) {
   const station = useStationController()
-  const [converting, setConverting] = useState(false)
   return (
     <li className="flex flex-wrap items-center gap-2 border-t border-line py-2.5">
       <span className="fig mr-auto">
         {formatClock(take.startedAt)} <span className="text-dim">{formatDuration(take.durationMs)}</span>
       </span>
-      {take.audio ? (
-        <>
-          <button
-            type="button"
-            className={LINK}
-            disabled={converting}
-            onClick={() => {
-              setConverting(true)
-              void station.downloadWav(take).finally(() => setConverting(false))
-            }}
-          >
-            {converting ? 'Converting' : 'WAV'}
-          </button>
-          <button type="button" className={LINK} onClick={() => station.downloadAudio(take)}>
-            {audioExtension(take.audio.type).toUpperCase()}
-          </button>
-        </>
-      ) : (
-        <span className="text-xs text-dim">No audio in this browser</span>
-      )}
-      <button type="button" className={LINK} onClick={() => station.downloadMidi(take)}>
-        MIDI
-      </button>
+      <TakeDownloads take={take} original />
       <button
         type="button"
         aria-label="Delete recording"

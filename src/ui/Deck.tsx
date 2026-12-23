@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 import { formatDuration } from '../lib/format'
 import type { MappingEvent } from '../music/mapper'
+import type { Take } from '../recording/takeRecorder'
 import { useStation } from '../store/station'
 import { Fader, Toggle } from './controls'
 import { useStationController } from './stationContext'
+import { TakeDownloads } from './TakeDownloads'
 import { useNow } from './useNow'
 
 /** Transport and master volume. Stays in place in both views, so Play is always where it was. */
@@ -61,7 +63,7 @@ function RecordButton() {
   )
 }
 
-/** One line on what is happening: how to start, why it is silent, or what the market just changed. */
+/** One line on what is happening: how to start, why it is silent, a finished take, or what the market just changed. */
 function Caption() {
   const station = useStationController()
   const error = useStation((s) => s.error)
@@ -69,10 +71,12 @@ function Caption() {
   const playback = useStation((s) => s.playback)
   const stale = useStation((s) => s.snapshot?.global.stale ?? true)
   const lost = useStation((s) => s.statuses.some((status) => status.state === 'reconnecting'))
+  const latestTake = useStation((s) => s.takes.find((take) => take.id === s.latestTakeId) ?? null)
   const event = useHeldEvent()
   const playing = playback === 'playing'
 
   if (error) return <CaptionBox title="Playback problem" detail={error} warn />
+  if (latestTake) return <TakeNotice key={latestTake.id} take={latestTake} />
   if (mode === 'live' && stale && (playing || lost)) {
     return (
       <CaptionBox title="No live trades yet" detail="The instruments stay silent until data arrives." warn>
@@ -94,6 +98,31 @@ function Caption() {
       title={`${event.source === 'MARKET' ? 'Market' : event.source} ${event.metric} ${event.value}`}
       detail={`${event.target}: ${event.effect}`}
     />
+  )
+}
+
+/** Hands over a finished take right where it was recorded, in either view. */
+function TakeNotice({ take }: { take: Take }) {
+  const station = useStationController()
+  const saved = useStation((s) => s.savedTakeIds.includes(take.id))
+  return (
+    <CaptionBox
+      title={`Recorded ${formatDuration(take.durationMs)}`}
+      detail={saved ? 'Downloaded. Also in Studio.' : 'Lost when you close the tab.'}
+    >
+      <div role="group" aria-label="Finished recording" className="flex shrink-0 items-center gap-2">
+        <TakeDownloads take={take} />
+        <button
+          type="button"
+          aria-label="Hide this message"
+          title="Hide this message"
+          className="size-9 text-dim hover:text-text"
+          onClick={() => station.dismissLatestTake()}
+        >
+          ✕
+        </button>
+      </div>
+    </CaptionBox>
   )
 }
 

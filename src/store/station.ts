@@ -49,6 +49,10 @@ export interface StationState {
   recording: RecordingState
   recordingSince: number | null
   takes: Take[]
+  /** Takes downloaded in at least one format. The others are lost when the page closes. */
+  savedTakeIds: number[]
+  /** The take that has just been finished, until it is dismissed or the next one starts. */
+  latestTakeId: number | null
 
   midiEnabled: boolean
   midiPorts: MidiPort[]
@@ -82,11 +86,15 @@ export function initialState(): StationState {
     recording: 'idle',
     recordingSince: null,
     takes: [],
+    savedTakeIds: [],
+    latestTakeId: null,
     midiEnabled: false,
     midiPorts: [],
     midiPortId: null,
   }
 }
+
+export const hasUnsavedTakes = (s: StationState): boolean => s.takes.some((take) => !s.savedTakeIds.includes(take.id))
 
 /** Plain application state. All behaviour lives in `app/station.ts`. */
 export const useStation = create<StationState>(initialState)

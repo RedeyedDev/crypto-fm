@@ -134,7 +134,7 @@ Decisions worth knowing:
 
 - Live mode needs direct access to Binance and Hyperliquid. Where a venue is blocked, its instruments stay silent and the status shows the reconnection attempts.
 - Metrics need a few minutes of data before the rolling baseline is fully representative.
-- Recordings are held in memory until the page closes. A WAV file takes about 11 MB per minute, and converting needs several times that in memory.
+- Recordings are held in memory until the page closes; the browser asks before closing a tab with recordings that were not downloaded. A WAV file takes about 11 MB per minute, and converting needs several times that in memory.
 - Audio and MIDI of a take start on the same bar, but the audio file has roughly 100 ms of silence before the first beat.
 - Volumes from Binance (USDT) and Hyperliquid (USD) are added as if they were the same currency.
 - Tests run in Chromium. Web MIDI output has not been tested with a physical device.

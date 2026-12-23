@@ -155,7 +155,10 @@ test('records a take and exports audio and MIDI', async ({ page }) => {
   await button(page, 'Finish recording').click()
 
   const save = async (name: string) => {
-    const [download] = await Promise.all([page.waitForEvent('download'), button(page, name).click()])
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('region', { name: 'Recordings' }).getByRole('button', { name, exact: true }).click(),
+    ])
     return { name: download.suggestedFilename(), data: await readFile(await download.path()) }
   }
   const midi = await save('MIDI')
@@ -166,6 +169,30 @@ test('records a take and exports audio and MIDI', async ({ page }) => {
   expect(wav.name).toMatch(/\.wav$/)
   expect(wav.data.subarray(8, 12).toString()).toBe('WAVE')
   expect(wav.data.length).toBeGreaterThan(200_000)
+})
+
+test('offers a finished take in Listen and warns before it would be lost', async ({ page }) => {
+  await mockExchanges(page)
+  await page.goto('/')
+  await page.getByRole('radio', { name: 'Simulation' }).click()
+  await button(page, 'Record').click()
+  await expect(button(page, 'Finish recording')).toBeVisible()
+  await page.waitForTimeout(1_000)
+  await button(page, 'Stop').click()
+  const notice = page.getByRole('group', { name: 'Finished recording' })
+  await expect(notice.getByRole('button', { name: 'WAV' })).toBeVisible()
+
+  const [dialog] = await Promise.all([page.waitForEvent('dialog'), page.close({ runBeforeUnload: true })])
+  expect(dialog.type()).toBe('beforeunload')
+  await dialog.dismiss()
+
+  const [download] = await Promise.all([page.waitForEvent('download'), notice.getByRole('button', { name: 'WAV' }).click()])
+  expect(download.suggestedFilename()).toMatch(/\.wav$/)
+  await expect(page.getByText('Downloaded. Also in Studio.')).toBeVisible()
+  await notice.getByRole('button', { name: 'Hide this message' }).click()
+  await expect(notice).toBeHidden()
+  // Nothing left to lose: the page closes without a question.
+  await Promise.all([page.waitForEvent('close'), page.close({ runBeforeUnload: true })])
 })
 
 test('explains what changed the music', async ({ page }) => {
