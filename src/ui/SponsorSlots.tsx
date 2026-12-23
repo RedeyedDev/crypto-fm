@@ -1,13 +1,12 @@
-import type { ReactNode } from 'react'
+import type { ComponentProps } from 'react'
+import { useStation } from '../store/station'
+import { SPONSORS, TURN_SECONDS } from './sponsors'
 import type { Sponsor } from './sponsors'
+import { useRotation } from './useRotation'
 
 /** `sponsored` tells search engines that the link is paid. */
-function SponsorLink({ sponsor, className, children }: { sponsor: Sponsor; className: string; children: ReactNode }) {
-  return (
-    <a href={sponsor.url} target="_blank" rel="sponsored noopener" className={className}>
-      {children}
-    </a>
-  )
+function SponsorLink({ sponsor, ...rest }: { sponsor: Sponsor } & ComponentProps<'a'>) {
+  return <a href={sponsor.url} target="_blank" rel="sponsored noopener" {...rest} />
 }
 
 export function StationSponsor({ sponsor }: { sponsor: Sponsor }) {
@@ -22,10 +21,18 @@ export function StationSponsor({ sponsor }: { sponsor: Sponsor }) {
 }
 
 /** Covers the older half of the resting visualizer; the newest trades stay visible beside it. */
-export function OffAirSponsor({ sponsor }: { sponsor: Sponsor }) {
+export function OffAirSponsor() {
+  return useStation((s) => s.playback === 'stopped') ? <OffAirTurns /> : null
+}
+
+function OffAirTurns() {
+  const { item: sponsor, hold } = useRotation(SPONSORS.offAir, TURN_SECONDS)
+  if (!sponsor) return null
   return (
     <SponsorLink
+      key={sponsor.name}
       sponsor={sponsor}
+      {...hold}
       className="arrive group absolute inset-y-0 left-4 flex w-1/2 flex-col justify-center gap-2 bg-ink pr-4 md:w-96 rack:left-6"
     >
       <span className="text-xs text-dim">Sponsor</span>
@@ -35,6 +42,30 @@ export function OffAirSponsor({ sponsor }: { sponsor: Sponsor }) {
         <span className="cond text-3xl md:text-6xl">{sponsor.name}</span>
       )}
       {sponsor.line && <span className="text-dim group-hover:text-text">{sponsor.line}</span>}
+    </SponsorLink>
+  )
+}
+
+/**
+ * Beside the caption in the bottom bar; on phones a line of its own above it, away from the Stop button.
+ * Makes way for a caption that asks for an action (a finished recording, missing trades) where the bar is too short for both.
+ */
+export function OnAirSponsor() {
+  return useStation((s) => s.playback === 'playing') ? <OnAirTurns /> : null
+}
+
+function OnAirTurns() {
+  const { item: sponsor, hold } = useRotation(SPONSORS.onAir, TURN_SECONDS)
+  if (!sponsor) return null
+  return (
+    <SponsorLink
+      key={sponsor.name}
+      sponsor={sponsor}
+      {...hold}
+      className="arrive group flex min-w-0 items-baseline gap-x-1.5 max-md:order-first max-md:py-0.5 md:max-w-56 md:shrink-0 md:flex-col md:border-l md:border-line md:pl-4 rack:mr-4 rack:max-2xl:[:has(button)+&]:hidden"
+    >
+      <span className="text-xs text-dim group-hover:text-text">Sponsor</span>
+      <span className="max-w-full truncate max-md:text-xs max-md:font-semibold md:cond md:pb-0.5 md:text-2xl">{sponsor.name}</span>
     </SponsorLink>
   )
 }

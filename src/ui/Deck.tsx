@@ -4,6 +4,7 @@ import type { MappingEvent } from '../music/mapper'
 import type { Take } from '../recording/takeRecorder'
 import { useStation } from '../store/station'
 import { DownloadIcon, Fader, Toggle } from './controls'
+import { OnAirSponsor } from './SponsorSlots'
 import { useStationController } from './stationContext'
 import { useNow } from './useNow'
 import { useWavDownload } from './useWavDownload'
@@ -14,7 +15,10 @@ export function Deck() {
     <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-line bg-ink px-4 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:gap-x-4 rack:flex-nowrap rack:px-6 rack:pt-3">
       <PlayButton />
       <RecordButton />
-      <Caption />
+      <div className="order-first flex w-full min-w-0 items-center gap-x-4 gap-y-1 max-md:flex-col max-md:items-stretch rack:order-none rack:w-auto rack:flex-1 rack:pl-2">
+        <Caption />
+        <OnAirSponsor />
+      </div>
       <MasterVolume />
     </div>
   )
@@ -116,7 +120,7 @@ function TakeNotice({ take }: { take: Take }) {
     <div
       role="group"
       aria-label="Finished recording"
-      className="arrive order-first flex w-full min-w-0 items-center gap-2 rack:order-none rack:w-auto rack:flex-1 rack:px-2"
+      className="arrive flex min-w-0 items-center gap-2 md:flex-1"
     >
       <button
         type="button"
@@ -166,7 +170,7 @@ interface CaptionBoxProps {
 
 function CaptionBox({ title, detail, warn = false, children }: CaptionBoxProps) {
   return (
-    <div className="arrive order-first flex w-full min-w-0 items-center justify-between gap-4 rack:order-none rack:w-auto rack:flex-1 rack:justify-start rack:px-2">
+    <div className="arrive flex min-w-0 items-center justify-between gap-4 md:flex-1 rack:justify-start">
       <div className="min-w-0">
         <p className={`cond truncate pb-0.5 text-2xl ${warn ? 'text-warn' : ''}`}>{title}</p>
         <p className="truncate text-dim">{detail}</p>

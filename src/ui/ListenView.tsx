@@ -11,13 +11,11 @@ import { Logo } from './Logo'
 import { PatternLane } from './PatternLane'
 import { SignalField } from './SignalField'
 import { OffAirSponsor } from './SponsorSlots'
-import { SPONSORS } from './sponsors'
 import { StationDial } from './StationDial'
 import { useStationController } from './stationContext'
 import { prefersReducedMotion, useFrameLoop } from './useFrameLoop'
 
 export function ListenView() {
-  const offAir = useStation((s) => s.playback === 'stopped')
   return (
     <main className="flex flex-1 flex-col">
       <div className="grid items-end gap-x-10 gap-y-4 px-4 pt-1 lg:grid-cols-[minmax(0,1fr)_auto] rack:px-6">
@@ -28,7 +26,7 @@ export function ListenView() {
       </div>
       <div className="relative mt-5 flex min-h-44 flex-1 basis-0">
         <SignalField className="absolute inset-0 size-full px-4 rack:px-6" />
-        {offAir && SPONSORS.offAir && <OffAirSponsor sponsor={SPONSORS.offAir} />}
+        <OffAirSponsor />
       </div>
       <div className="mt-4">
         <StationDial />

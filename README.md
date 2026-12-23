@@ -116,7 +116,15 @@ A preset is a data file in `src/music/presets/` with its own patterns, harmony, 
 
 ## Sponsors
 
-Sponsors are listed in `src/ui/sponsors.ts`: one line per station on the genre dial, and one large slot in Listen that is only visible while nothing plays. Empty slots take up no space. Every slot is labelled "Sponsor" and opens in a new tab. To see both slots with invented sponsors, run `npm run dev` and open `/?sponsors=demo`; the demo is not part of the production build.
+Sponsors are listed in `src/ui/sponsors.ts`. There are three slots:
+
+- `stations`: one line under a station's name on the genre dial, one sponsor per station.
+- `offAir`: the large slot in Listen, only visible while nothing plays.
+- `onAir`: a name in the bottom bar, only visible while music plays.
+
+`offAir` and `onAir` take any number of sponsors. They change every 20 seconds, starting with a random one, and wait while the pointer is on the slot or the tab is hidden. Empty slots take up no space. Every slot is labelled "Sponsor" and opens in a new tab.
+
+To see the slots with invented sponsors, run `npm run dev` and open `/?sponsors=demo`; the demo is not part of the production build.
 
 ## Recording and MIDI
 

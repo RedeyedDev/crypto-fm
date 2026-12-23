@@ -251,22 +251,60 @@ test('holds the wordmark still when reduced motion is requested', async ({ page 
   expect(await wave()).toBe(before)
 })
 
-test('shows sponsors only where they are booked and never over the music', async ({ page }) => {
+test('shows no sponsors unless they are booked', async ({ page }) => {
   await mockExchanges(page)
   await page.goto('/')
+  await startSimulation(page)
+  await expect(page.getByText('Sponsor', { exact: false })).toHaveCount(0)
+  await button(page, 'Stop').click()
   await expect(button(page, 'Play')).toBeVisible()
   await expect(page.getByText('Sponsor', { exact: false })).toHaveCount(0)
+})
 
+test('swaps the large sponsor for a name in the bottom bar while music plays', async ({ page }) => {
+  await mockExchanges(page)
   await page.goto('/?sponsors=demo')
-  const offAir = page.getByRole('link', { name: /Analog bass machines/ })
+  // The slots start with a random sponsor. Station sponsors are named "Sponsor: ...", with a colon.
+  const offAir = page.getByRole('main').getByRole('link', { name: /^Sponsor [A-Z].*\.$/ })
+  const onAir = page.getByRole('link', { name: /^Sponsor [A-Z][^.]*$/ })
   await expect(offAir).toBeVisible()
   await expect(offAir).toHaveAttribute('target', '_blank')
   await expect(offAir).toHaveAttribute('rel', /sponsored/)
+  await expect(onAir).toHaveCount(0)
+
   await startSimulation(page)
-  await expect(offAir).toBeHidden()
+  await expect(offAir).toHaveCount(0)
+  await expect(onAir).toBeVisible()
+  await expect(onAir).toHaveAttribute('rel', /sponsored/)
   await expect(page.getByRole('link', { name: 'Sponsor: Sample Records' })).toBeVisible()
+  await button(page, 'Studio').click()
+  await expect(onAir).toBeVisible()
+
+  // A finished recording needs the room more.
+  await button(page, 'Record').click()
+  await button(page, 'Finish recording').click()
+  await expect(button(page, /^Save recording/)).toBeVisible()
+  await expect(onAir).toBeHidden()
+  await button(page, 'Hide this message').click()
+  await expect(onAir).toBeVisible()
+
   await button(page, 'Stop').click()
-  await expect(offAir).toBeVisible()
+  await expect(onAir).toHaveCount(0)
+})
+
+test('lets sponsors take turns, but not under the pointer', async ({ page }) => {
+  await page.clock.install()
+  await mockExchanges(page)
+  await page.goto('/?sponsors=demo')
+  const offAir = page.getByRole('main').getByRole('link', { name: /^Sponsor [A-Z].*\.$/ })
+  const first = await offAir.innerText()
+  await page.clock.fastForward(20_000)
+  await expect(offAir).not.toHaveText(first, { useInnerText: true })
+
+  const second = await offAir.innerText()
+  await offAir.hover()
+  await page.clock.fastForward(60_000)
+  await expect(offAir).toHaveText(second, { useInnerText: true })
 })
 
 test('shows how many people are listening', async ({ page }) => {
