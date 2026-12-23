@@ -1,3 +1,4 @@
+import type { MoodProfile } from '../mood/profiles'
 import type { Tonality } from '../theory'
 import type { Sensitivity } from '../types'
 
@@ -173,6 +174,8 @@ export interface PresetDefinition {
   sensitivity: Sensitivity
   /** Chord root degrees for a 4-bar phrase, ordered from relaxed to tense. */
   progressions: readonly (readonly number[])[]
+  /** How the genre expresses the emotional states of the market. */
+  mood: MoodProfile
   drums: DrumPatternSpec
   hats: HatPatternSpec
   bass: BassPatternSpec

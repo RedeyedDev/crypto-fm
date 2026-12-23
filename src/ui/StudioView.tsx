@@ -5,10 +5,12 @@ import { Console } from './Console'
 import { Fader, Select, Toggle } from './controls'
 import { EventLog } from './EventLog'
 import { MarketModulation } from './MarketModulation'
+import { MoodPanel } from './MoodPanel'
 import { Recordings } from './Recordings'
 import { SignalField } from './SignalField'
 import { StationDial } from './StationDial'
 import { useStationController } from './stationContext'
+import { useHeardMood } from './useMood'
 
 const KEY_OPTIONS = NOTE_NAMES.map((name, value) => ({ value, label: name.replace('#', '♯') }))
 const SCALE_OPTIONS = SCALE_IDS.map((value) => ({ value, label: SCALE_LABELS[value] }))
@@ -24,6 +26,7 @@ export function StudioView() {
         </div>
         <SignalField axis className="h-36 w-full border-line px-4 pt-3 pb-1 max-rack:border-t rack:h-48 rack:border-l rack:px-6" />
       </div>
+      <MoodPanel />
       <Console />
       <MarketModulation />
       <div className="grid rack:grid-cols-[minmax(0,1fr)_28rem]">
@@ -88,8 +91,13 @@ function Tempo() {
 function Tonality() {
   const station = useStationController()
   const tonality = useStation((s) => s.tonality)
+  const { enabled, followMode } = useStation((s) => s.mood)
+  const heard = useHeardMood()
+  const following = enabled && followMode
+  // While the scale follows the mood, the control shows what is playing. Choosing one takes over.
+  const scale = following && heard ? heard.tonality.scale : tonality.scale
   return (
-    <div className="grid grid-cols-[5rem_minmax(0,1fr)] gap-2">
+    <div className="grid grid-cols-[5rem_minmax(0,1fr)_auto] gap-2">
       <Select
         label="Key"
         value={tonality.root}
@@ -98,10 +106,21 @@ function Tonality() {
       />
       <Select
         label="Scale"
-        value={tonality.scale}
+        value={scale}
         options={SCALE_OPTIONS}
-        onChange={(scale) => station.setTonality({ ...tonality, scale })}
+        onChange={(next) => station.setScale(next)}
       />
+      {enabled && (
+        <Toggle
+          pressed={followMode}
+          label="Scale follows market mood"
+          on="border-market text-market"
+          className="h-11 px-3 font-semibold whitespace-nowrap"
+          onClick={() => (followMode ? station.setScale(scale) : station.setMood({ followMode: true }))}
+        >
+          Follow mood
+        </Toggle>
+      )}
     </div>
   )
 }

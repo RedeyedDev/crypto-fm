@@ -1,5 +1,6 @@
 import * as Tone from 'tone'
 import { filterCutoff } from '../music/derive'
+import { moodTone, plainTone } from '../music/mood/tone'
 import type { PresetDefinition } from '../music/presets/types'
 import type { Tonality } from '../music/theory'
 import { INSTRUMENTS } from '../music/types'
@@ -278,9 +279,12 @@ export class ToneEngine implements AudioEngine {
     if (!this.graph) return
     const { strips, filter, filterLfo } = this.graph
     const { params } = this
+    const tone = params.mood ? moodTone(this.preset, params.mood) : plainTone(params.filter)
     filter.frequency.exponentialRampTo(filterCutoff(this.preset, params.filter), rampSec, time)
+    filter.Q.linearRampTo(tone.resonance, rampSec, time)
     // Volatile markets also deepen the slow sweep around the cutoff.
-    filterLfo.amplitude.linearRampTo(0.15 + 0.7 * params.filter, rampSec, time)
+    filterLfo.amplitude.linearRampTo(tone.sweep, rampSec, time)
+    this.rack?.setTone(tone, rampSec, time)
     for (const id of INSTRUMENTS) {
       strips[id].panner.pan.linearRampTo(panPosition(id, params.stereo, absStep), rampSec, time)
       strips[id].output.gain.linearRampTo(params.drives[id].presence, rampSec, time)

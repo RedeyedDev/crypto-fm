@@ -1,4 +1,7 @@
 import type { AssetId } from '../market/types'
+import type { EmotionId } from './mood/emotions'
+import type { PhraseHarmony } from './mood/harmony'
+import type { Tonality } from './theory'
 
 /** Mixer channels. Five follow one asset each; `atmos` follows the market as a whole. */
 export const INSTRUMENTS = ['perc', 'hats', 'bass', 'lead', 'arp', 'atmos'] as const
@@ -55,6 +58,24 @@ export interface InstrumentDrive {
   colorLevel: 0 | 1 | 2
 }
 
+/** What the Mood Engine asks of the composition as a whole. */
+export interface MoodParams {
+  /** The emotional state of the market. The music gets there at a phrase boundary. */
+  emotion: EmotionId
+  /** Market Mood after sensitivity, -1 (selling) .. 1 (buying). Moves gradually. */
+  mood: number
+  /** Market Energy after sensitivity, 0..1. */
+  energy: number
+  /** `energy` quantized with hysteresis. */
+  energyLevel: number // 0..LEVELS-1
+  /** A burst of selling (-1) or buying (1) in the last 30 seconds that the mood does not share yet. */
+  surge: -1 | 0 | 1
+  /** How long-lasting the mood is: the slow window lets the harmony develop. */
+  development: 0 | 1 | 2
+  /** False keeps the scale chosen by hand; everything else still follows the mood. */
+  followMode: boolean
+}
+
 /** Everything the composer and the audio engine need to know about the market. */
 export interface MusicParams {
   bpm: number
@@ -68,6 +89,8 @@ export interface MusicParams {
   /** Signed buy/sell imbalance → stereo placement, -1 (sell, left) .. 1 (buy, right). */
   stereo: number
   drives: Record<InstrumentId, InstrumentDrive>
+  /** Null while the Mood Engine is off: every instrument then only follows its own coin. */
+  mood: MoodParams | null
 }
 
 export type DrumSound = 'kick' | 'clap' | 'percA' | 'percB' | 'hatClosed' | 'hatOpen'
@@ -107,6 +130,10 @@ export interface BarPattern {
   barInPhrase: number
   /** Scale degree of the chord root in this bar. */
   chordDegree: number
+  /** The key and mode the bar is written in. */
+  tonality: Tonality
+  /** The plan of the whole phrase while the Mood Engine is on. */
+  harmony: PhraseHarmony | null
   events: NoteEvent[]
   /** Pitches of pad notes that started in an earlier bar and ring through this one. */
   held: number[]

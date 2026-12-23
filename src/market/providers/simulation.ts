@@ -1,7 +1,11 @@
-import { createRng } from '../../lib/rng'
+import { createRng, hashSeed } from '../../lib/rng'
 import type { Rng } from '../../lib/rng'
+import { clamp } from '../../lib/math'
+import type { BookReading } from '../sentiment/types'
 import { ASSETS } from '../types'
 import type { AssetId, MarketDataProvider, ProviderHandlers, Trade } from '../types'
+import { SCENARIOS } from './scenarios'
+import type { Regime, Scenario, ScenarioId } from './scenarios'
 
 /**
  * Synthetic market for offline demos and tests.
@@ -27,14 +31,6 @@ const MODELS: Record<AssetId, AssetModel> = {
   DOGE: { price: 0.15, rate: 9, notional: 400 },
 }
 
-/** A market regime: drift and volatility are in basis points per second / per √second. */
-interface Regime {
-  drift: number
-  volatility: number
-  rateScale: number
-  buyBias: number
-}
-
 const REGIMES: readonly Regime[] = [
   { drift: 0, volatility: 0.5, rateScale: 0.45, buyBias: 0 }, // calm
   { drift: 0, volatility: 0.9, rateScale: 1, buyBias: 0 }, // normal
@@ -53,6 +49,7 @@ interface AssetState {
 
 export interface SimulationOptions {
   seed?: number
+  scenario?: ScenarioId
   /** Simulation step in ms. */
   intervalMs?: number
   now?: () => number
@@ -73,16 +70,35 @@ function poisson(mean: number, rng: Rng): number {
 /** Pure simulation core, separated from timers so tests can step it directly. */
 export class MarketSimulation {
   private readonly rng: Rng
+  /** Separate stream, so the books do not change the trades. */
+  private readonly bookRng: Rng
+  private readonly scenario: Scenario
   private readonly state: Record<AssetId, AssetState>
   private marketRegime: Regime = REGIMES[1]
   private marketUntil = 0
   private elapsed = 0
 
-  constructor(seed = 1) {
+  constructor(seed = 1, scenario: ScenarioId = 'free') {
     this.rng = createRng(seed)
+    this.bookRng = createRng(hashSeed(seed, 1))
+    this.scenario = SCENARIOS[scenario]
     this.state = Object.fromEntries(
       ASSETS.map((id) => [id, { price: MODELS[id].price, regime: REGIMES[1], until: 0 }]),
     ) as Record<AssetId, AssetState>
+  }
+
+  /** True while the scenario simulates a lost connection. */
+  get offline(): boolean {
+    return this.scenario.offline?.(this.elapsed) ?? false
+  }
+
+  /** The books as displayed now: they lean with the trades, with noise, unless the scenario says otherwise. */
+  books(): BookReading[] {
+    return ASSETS.map((asset) => {
+      const lean = this.scenario.book ? this.scenario.book(this.elapsed) : this.state[asset].regime.buyBias * 0.5
+      if (lean === null || this.offline) return { asset, state: 'unavailable', imbalance: null }
+      return { asset, state: 'live', imbalance: clamp(lean + this.bookRng.gauss() * 0.15, -1, 1) }
+    })
   }
 
   /** Advances the simulation by `dtMs` and returns the trades printed in that step. */
@@ -99,7 +115,9 @@ export class MarketSimulation {
     for (const asset of ASSETS) {
       const model = MODELS[asset]
       const s = this.state[asset]
-      if (this.elapsed >= s.until) {
+      if (this.scenario.regime) {
+        s.regime = this.scenario.regime(this.elapsed, asset)
+      } else if (this.elapsed >= s.until) {
         // Assets mostly follow the shared market regime but regularly do their own thing.
         s.regime = rng.chance(0.55) ? this.marketRegime : rng.pick(REGIMES)
         s.until = this.elapsed + 5_000 + rng.next() * 12_000
@@ -116,7 +134,7 @@ export class MarketSimulation {
         trades.push({ asset, price, size: notional / price, side, time: timestamp })
       }
     }
-    return trades
+    return this.offline ? [] : trades
   }
 }
 
@@ -131,17 +149,19 @@ export function createSimulationProvider(options: SimulationOptions = {}): Marke
     assets: ASSETS,
     start(handlers: ProviderHandlers) {
       if (timer) clearInterval(timer)
-      const simulation = new MarketSimulation(options.seed ?? 1)
-      const publish = () =>
+      const simulation = new MarketSimulation(options.seed ?? 1, options.scenario)
+      const publish = () => {
         handlers.onStatus({
           id: 'simulation',
           label: 'Simulation',
           assets: ASSETS,
-          state: 'open',
-          attempt: 0,
+          state: simulation.offline ? 'reconnecting' : 'open',
+          attempt: simulation.offline ? 1 : 0,
           lastMessageAt: now(),
           retryAt: null,
         })
+        for (const reading of simulation.books()) handlers.onBook?.(reading)
+      }
       publish()
       let steps = 0
       timer = setInterval(() => {

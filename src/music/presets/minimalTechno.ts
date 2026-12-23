@@ -25,6 +25,18 @@ export const minimalTechno: PresetDefinition = {
     [0, 0, 5, 5],
     [0, 0, 5, 6],
   ],
+  // Harmony stays sparse in every state; the mode carries the feeling, not big chord changes.
+  mood: {
+    expression: 0.65,
+    modes: { despair: 'phrygian', melancholy: 'minor', neutral: 'dorian', optimism: 'mixolydian', euphoria: 'major' },
+    progressions: {
+      despair: [[0, 0, 0, 0], [0, 0, 0, 1], [0, 0, 1, 1]],
+      melancholy: [[0, 0, 0, 5], [0, 0, 5, 5], [0, 0, 6, 5]],
+      neutral: [[0, 0, 0, 0], [0, 0, 0, 6], [0, 0, 0, 3]],
+      optimism: [[0, 0, 0, 3], [0, 0, 3, 3], [0, 0, 6, 3]],
+      euphoria: [[0, 0, 3, 3], [0, 0, 3, 4], [0, 4, 3, 4]],
+    },
+  },
   drums: {
     kick: beats([0.95, 0, 0, 0]),
     kickGhost: [0, 0, 0, 0.2, 0, 0, 0, 0.5, 0, 0, 0.35, 0, 0, 0, 0, 0.4],

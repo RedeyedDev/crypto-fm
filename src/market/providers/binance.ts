@@ -3,14 +3,14 @@ import { ReconnectingSocket } from './reconnectingSocket'
 import type { SocketFactory } from './reconnectingSocket'
 
 /** Binance spot symbols → assets. HYPE is not served from here (see hyperliquid.ts). */
-const SYMBOLS: Record<string, AssetId> = {
+export const BINANCE_SYMBOLS: Record<string, AssetId> = {
   BTCUSDT: 'BTC',
   ETHUSDT: 'ETH',
   SOLUSDT: 'SOL',
   DOGEUSDT: 'DOGE',
 }
 
-const STREAMS = Object.keys(SYMBOLS)
+const STREAMS = Object.keys(BINANCE_SYMBOLS)
   .map((symbol) => `${symbol.toLowerCase()}@aggTrade`)
   .join('/')
 
@@ -37,7 +37,7 @@ export function parseBinanceMessage(data: string): Trade | null {
   }
   const payload = (message as { data?: Record<string, unknown> } | null)?.data
   if (!payload || payload.e !== 'aggTrade') return null
-  const asset = SYMBOLS[String(payload.s)]
+  const asset = BINANCE_SYMBOLS[String(payload.s)]
   if (!asset) return null
   const price = Number(payload.p)
   const size = Number(payload.q)
@@ -52,7 +52,7 @@ export interface BinanceProviderOptions {
 }
 
 export function createBinanceProvider(options: BinanceProviderOptions = {}): MarketDataProvider {
-  const assets = Object.values(SYMBOLS)
+  const assets = Object.values(BINANCE_SYMBOLS)
   let socket: ReconnectingSocket | null = null
 
   return {

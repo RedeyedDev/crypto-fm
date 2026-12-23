@@ -24,6 +24,18 @@ export const deepHouse: PresetDefinition = {
     [0, 2, 3, 6],
     [0, 3, 6, 4],
   ],
+  // Soulful minor when dark, major sevenths when bright.
+  mood: {
+    expression: 0.8,
+    modes: { despair: 'harmonicMinor', melancholy: 'minor', neutral: 'dorian', optimism: 'mixolydian', euphoria: 'major' },
+    progressions: {
+      despair: [[0, 0, 3, 4], [0, 5, 3, 4], [0, 3, 1, 4]],
+      melancholy: [[0, 0, 3, 3], [0, 5, 3, 3], [0, 6, 5, 4]],
+      neutral: [[0, 0, 0, 3], [0, 0, 3, 3], [0, 0, 6, 3]],
+      optimism: [[0, 0, 3, 3], [0, 3, 6, 3], [0, 6, 3, 4]],
+      euphoria: [[0, 0, 3, 4], [0, 5, 3, 4], [0, 5, 1, 4]],
+    },
+  },
   drums: {
     kick: beats([0.9, 0, 0, 0]),
     kickGhost: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.2, 0, 0, 0, 0.3],

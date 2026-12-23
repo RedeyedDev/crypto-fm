@@ -1,40 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { FakeSocket } from '../../test/fakeSocket'
 import type { ProviderStatus, Trade } from '../types'
 import { createBinanceProvider, parseBinanceMessage } from './binance'
 import { createHyperliquidProvider, parseHyperliquidMessage } from './hyperliquid'
 import { ReconnectingSocket, backoffDelay } from './reconnectingSocket'
-import type { SocketStatus, WebSocketLike } from './reconnectingSocket'
+import type { SocketStatus } from './reconnectingSocket'
 import { MarketSimulation } from './simulation'
-
-/** A WebSocket the test drives by hand. */
-class FakeSocket implements WebSocketLike {
-  onopen: ((event: unknown) => void) | null = null
-  onmessage: ((event: { data: unknown }) => void) | null = null
-  onclose: ((event: unknown) => void) | null = null
-  onerror: ((event: unknown) => void) | null = null
-  readonly sent: string[] = []
-  closed = false
-  readonly url: string
-
-  constructor(url: string) {
-    this.url = url
-  }
-  send(data: string): void {
-    this.sent.push(data)
-  }
-  close(): void {
-    this.closed = true
-  }
-  open(): void {
-    this.onopen?.({})
-  }
-  message(data: string): void {
-    this.onmessage?.({ data })
-  }
-  drop(): void {
-    this.onclose?.({})
-  }
-}
 
 function harness(options: Partial<ConstructorParameters<typeof ReconnectingSocket>[0]> = {}) {
   const sockets: FakeSocket[] = []

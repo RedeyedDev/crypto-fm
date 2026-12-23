@@ -91,6 +91,9 @@ export class AssetAggregator {
   private bucketSell = 0
   private bucketCount = 0
 
+  /** Totals of the tick closed last. */
+  closed = { buy: 0, sell: 0, count: 0 }
+
   // Closed buckets.
   private readonly flowTicks: number
   private readonly buy: RollingWindow
@@ -152,6 +155,7 @@ export class AssetAggregator {
     this.buy.push(this.bucketBuy)
     this.sell.push(this.bucketSell)
     this.counts.push(this.bucketCount)
+    this.closed = { buy: this.bucketBuy, sell: this.bucketSell, count: this.bucketCount }
     this.bucketBuy = 0
     this.bucketSell = 0
     this.bucketCount = 0

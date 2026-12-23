@@ -1,4 +1,9 @@
 import { emaAlpha } from '../../lib/math'
+import type { AssetTick } from '../sentiment/assetSentiment'
+import { DEFAULT_SENTIMENT_CONFIG } from '../sentiment/config'
+import type { SentimentConfig } from '../sentiment/config'
+import { SentimentTracker } from '../sentiment/marketSentiment'
+import type { BookReading } from '../sentiment/types'
 import { ASSETS } from '../types'
 import type { AssetId, AssetMetrics, GlobalMetrics, MarketMode, MarketSnapshot, Trade } from '../types'
 import { AssetAggregator, DEFAULT_AGGREGATOR_CONFIG } from './assetAggregator'
@@ -7,18 +12,27 @@ import { RollingNormalizer } from './rolling'
 
 /**
  * Combines the per-asset aggregators into one market snapshot and derives the
- * market-wide metrics: total volume, average volatility and overall buy/sell
- * imbalance. Stale assets are excluded from the market-wide numbers.
+ * market-wide metrics: total volume, average volatility, overall buy/sell
+ * imbalance and the market sentiment. Stale assets are excluded from the
+ * market-wide numbers.
  */
 export class MarketAggregator {
   private readonly config: AggregatorConfig
   private readonly assets: Record<AssetId, AssetAggregator>
   private readonly normVolume: RollingNormalizer
   private readonly normVolatility: RollingNormalizer
+  private readonly sentimentConfig: SentimentConfig
+  private readonly sentiment: SentimentTracker
+  private readonly books = new Map<AssetId, { reading: BookReading; receivedAt: number }>()
   private smoothed = { volume: 0.5, volatility: 0.5, imbalance: 0 }
 
-  constructor(config: AggregatorConfig = DEFAULT_AGGREGATOR_CONFIG) {
+  constructor(
+    config: AggregatorConfig = DEFAULT_AGGREGATOR_CONFIG,
+    sentimentConfig: SentimentConfig = DEFAULT_SENTIMENT_CONFIG,
+  ) {
     this.config = config
+    this.sentimentConfig = sentimentConfig
+    this.sentiment = new SentimentTracker(sentimentConfig, config.tickMs)
     this.assets = Object.fromEntries(ASSETS.map((id) => [id, new AssetAggregator(id, config)])) as Record<
       AssetId,
       AssetAggregator
@@ -34,16 +48,44 @@ export class MarketAggregator {
     return this.assets[trade.asset].addTrade(trade, receivedAt)
   }
 
+  setBook(reading: BookReading, receivedAt: number): void {
+    this.books.set(reading.asset, { reading, receivedAt })
+  }
+
   tick(now: number, mode: MarketMode): MarketSnapshot {
     const metrics = Object.fromEntries(ASSETS.map((id) => [id, this.assets[id].tick(now)])) as Record<
       AssetId,
       AssetMetrics
     >
-    return { time: now, mode, assets: metrics, global: this.computeGlobal(metrics) }
+    const ticks = Object.fromEntries(
+      ASSETS.map((id): [AssetId, AssetTick] => {
+        const { price, stale } = metrics[id]
+        return [id, { ...this.assets[id].closed, price, stale, book: this.bookAt(id, now) }]
+      }),
+    ) as Record<AssetId, AssetTick>
+    return {
+      time: now,
+      mode,
+      assets: metrics,
+      global: this.computeGlobal(metrics),
+      sentiment: this.sentiment.tick(ticks, mode),
+    }
+  }
+
+  private bookAt(asset: AssetId, now: number): AssetTick['book'] {
+    const book = this.books.get(asset)
+    if (!book) return { state: 'none', imbalance: null }
+    const { state, imbalance } = book.reading
+    if (state === 'live' && now - book.receivedAt > this.sentimentConfig.bookStaleAfterMs[asset]) {
+      return { state: 'stale', imbalance: null }
+    }
+    return { state, imbalance }
   }
 
   reset(): void {
     for (const id of ASSETS) this.assets[id].reset()
+    this.sentiment.reset()
+    this.books.clear()
     this.normVolume.reset()
     this.normVolatility.reset()
     this.smoothed = { volume: 0.5, volatility: 0.5, imbalance: 0 }

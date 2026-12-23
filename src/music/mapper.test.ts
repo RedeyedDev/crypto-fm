@@ -3,6 +3,7 @@ import { makeSnapshot } from '../test/fixtures'
 import type { SnapshotOverride } from '../test/fixtures'
 import { MarketMapper, quantizeDirection, quantizeLevel } from './mapper'
 import type { MapperSettings } from './mapper'
+import { DEFAULT_MOOD_SETTINGS } from './mood/engine'
 import { PRESETS, getPreset } from './presets'
 import { BPM_ABSOLUTE_MAX, BPM_ABSOLUTE_MIN, BPM_AUTO_SLEW_PER_SEC, clampBpm, clampVelocity, nextBpm } from './safety'
 import { INSTRUMENTS, MAPPINGS } from './types'
@@ -355,5 +356,125 @@ describe('quantizers', () => {
   it('covers every instrument in the drive table', () => {
     const { params } = new MarketMapper(settings()).update(makeSnapshot({}), TICK)
     expect(Object.keys(params.drives).sort()).toEqual([...INSTRUMENTS].sort())
+  })
+})
+
+describe('mood and energy in the mapping', () => {
+  const on = (override: Partial<MapperSettings> = {}) => new MarketMapper(settings({ mood: DEFAULT_MOOD_SETTINGS, ...override }))
+  const collect = (mapper: MarketMapper, override: SnapshotOverride, ticks = 60) =>
+    Array.from({ length: ticks }, () => mapper.update(makeSnapshot(override), TICK).events).flat()
+
+  it('stays out of the way while it is off', () => {
+    const off = new MarketMapper(settings({ mood: { ...DEFAULT_MOOD_SETTINGS, enabled: false } }))
+    const without = new MarketMapper(settings())
+    for (let i = 0; i < 60; i++) {
+      const out = off.update(wavySnapshot(i), TICK)
+      expect(out.mood).toBeNull()
+      expect(out.params.mood).toBeNull()
+      expect(out).toEqual(without.update(wavySnapshot(i), TICK))
+    }
+  })
+
+  it('lets energy drive tempo, density and how busy the parts are, whatever the mood', () => {
+    const at = (mood: number, energy: number) => settle(on(), { sentiment: { mood, energy } }, 400).params
+    for (const mood of [-80, 80]) {
+      const quiet = at(mood, 10)
+      const wild = at(mood, 95)
+      expect(wild.bpm).toBeGreaterThan(quiet.bpm + 4)
+      expect(wild.density).toBeGreaterThan(quiet.density + 0.3)
+      for (const id of ['perc', 'hats', 'arp'] as const) expect(wild.drives[id].level).toBeGreaterThan(quiet.drives[id].level)
+      expect(wild.mood?.emotion).toBe(quiet.mood?.emotion)
+    }
+  })
+
+  it('lets the mood pull at melody and filter, while every coin keeps its instrument', () => {
+    const at = (mood: number, momentum: number) =>
+      settle(on(), { sentiment: { mood }, assets: { BTC: { norm: { momentum } } } }).params
+    expect(at(-80, 0).drives.bass.bias).toBeLessThan(at(80, 0).drives.bass.bias)
+    expect(at(-80, 0).filter).toBeLessThan(at(80, 0).filter - 0.3)
+    expect(at(0, 0.9).drives.bass.bias).toBeGreaterThan(at(0, -0.9).drives.bass.bias + 0.5)
+    expect(at(0, 0.9).drives.lead).toEqual(at(0, -0.9).drives.lead)
+  })
+
+  it('announces a new mood, names the mode and says when it will be heard', () => {
+    const mapper = on()
+    settle(mapper, { mode: 'live' })
+    const event = collect(mapper, { mode: 'live', sentiment: { mood: -45, energy: 50 } }).find((e) => e.target === 'Mood')
+    expect(event).toMatchObject({
+      source: 'MARKET',
+      metric: 'sustained selling pressure',
+      value: expect.stringMatching(/^−4\d$/),
+      direction: 'down',
+      timing: 'next phrase',
+      mode: 'live',
+    })
+    expect(event?.effect).toMatch(/^Melancholy · Minor · chords /)
+    const back = collect(mapper, { mode: 'live', sentiment: { mood: 0 } }, 200).find((e) => e.target === 'Mood')
+    expect(back).toMatchObject({ metric: 'selling pressure faded', direction: 'up' })
+  })
+
+  it('credits energy for the rhythm and the coin for what only the coin did', () => {
+    const energetic = on()
+    settle(energetic, { sentiment: { energy: 30 } })
+    const events = collect(energetic, { sentiment: { energy: 98 } })
+    expect(events.find((e) => e.target === 'Rhythm')?.effect).toMatch(/^more intensity \d\/5 · tempo → [\d.]+ BPM$/)
+    const percussion = events.filter((e) => e.target === 'Percussion')
+    expect(percussion.length).toBeGreaterThan(0)
+    expect(percussion.every((e) => e.source === 'MARKET' && e.metric === 'energy')).toBe(true)
+
+    const single = on()
+    settle(single, {})
+    const own = collect(single, { assets: { HYPE: { norm: { activity: 1 } } } }).filter((e) => e.target === 'Percussion')
+    expect(own.length).toBeGreaterThan(0)
+    expect(own.every((e) => e.source === 'HYPE')).toBe(true)
+  })
+
+  it('describes what the music really does: hi-hats stay closed in a dark market', () => {
+    const louder: SnapshotOverride = { assets: { DOGE: { norm: { volume: 1 } }, HYPE: { norm: { volatility: 1 } } } }
+    const quiet: SnapshotOverride = { assets: { DOGE: { norm: { volume: 0 } }, HYPE: { norm: { volatility: 0 } } } }
+    const effects = (mood: number) => {
+      const mapper = on()
+      settle(mapper, { ...quiet, sentiment: { mood } })
+      return collect(mapper, { ...louder, sentiment: { mood } }).map((e) => e.effect)
+    }
+    expect(effects(40)).toContain('open hi-hats in')
+    expect(effects(-40)).not.toContain('open hi-hats in')
+    expect(effects(-40)).toContain('accents stronger')
+    expect(effects(-40)).toContain('fills every phrase')
+  })
+
+  it('reports order books that drop out, once, and their return', () => {
+    const mapper = on()
+    const books = (book: 'live' | 'unavailable' | 'syncing') =>
+      collect(mapper, { sentiment: { book } }, 10).filter((e) => e.metric.startsWith('order book'))
+    expect(books('syncing')).toEqual([])
+    expect(books('live')).toEqual([])
+    expect(books('unavailable').map((e) => [e.value, e.effect])).toEqual([['unavailable', 'falls back to trades and momentum']])
+    expect(books('syncing')).toEqual([])
+    expect(books('live').map((e) => e.value)).toEqual(['available again'])
+  })
+
+  it('never lets a mood set by hand reach live data', () => {
+    const mood = { ...DEFAULT_MOOD_SETTINGS, override: { mood: 90, energy: 100 } }
+    const live = settle(on({ mood }), { mode: 'live' })
+    expect(live.mood).toMatchObject({ status: 'live', emotion: 'neutral', mood: 0 })
+    const simulated = settle(on({ mood }), { mode: 'simulation' })
+    expect(simulated.mood).toMatchObject({ status: 'override', emotion: 'euphoria' })
+  })
+
+  it('keeps tempo, density and filter inside their limits in every state', () => {
+    for (const preset of PRESETS) {
+      for (const mood of [-100, 0, 100]) {
+        for (const energy of [0, 100]) {
+          const { params } = settle(on({ preset, sensitivity: sensitivity(2) }), { sentiment: { mood, energy } }, 200)
+          expect(params.bpm).toBeGreaterThanOrEqual(preset.bpmRange[0])
+          expect(params.bpm).toBeLessThanOrEqual(preset.bpmRange[1])
+          for (const value of [params.density, params.filter]) {
+            expect(value).toBeGreaterThanOrEqual(0)
+            expect(value).toBeLessThanOrEqual(1)
+          }
+        }
+      }
+    }
   })
 })

@@ -5,12 +5,13 @@ import type { SocketFactory } from './reconnectingSocket'
 export const HYPERLIQUID_URL = 'wss://api.hyperliquid.xyz/ws'
 
 /** Hyperliquid perpetual tickers → assets. */
-const COINS: Record<string, AssetId> = { HYPE: 'HYPE' }
+export const HYPERLIQUID_COINS: Record<string, AssetId> = { HYPE: 'HYPE' }
 
 /**
  * Parses one frame of the public `trades` feed:
  *   {"channel":"trades","data":[{"coin":"HYPE","side":"B","px":"64.6","sz":"1.7","time":…}]}
- * `side` is the aggressor: "B" (bid) is a buy, "A" (ask) is a sell.
+ * `side` is the aggressor: "B" (bid) is a buy, "A" (ask) is a sell. The documentation does not
+ * say so; checked against live quotes, "B" trades print at the ask and "A" trades at the bid.
  * Other channels (subscriptionResponse, pong) yield an empty list.
  */
 export function parseHyperliquidMessage(data: string): Trade[] {
@@ -24,7 +25,7 @@ export function parseHyperliquidMessage(data: string): Trade[] {
   if (channel !== 'trades' || !Array.isArray(rows)) return []
   const trades: Trade[] = []
   for (const row of rows as Record<string, unknown>[]) {
-    const asset = COINS[String(row?.coin)]
+    const asset = HYPERLIQUID_COINS[String(row?.coin)]
     const price = Number(row?.px)
     const size = Number(row?.sz)
     const time = Number(row?.time)
@@ -41,7 +42,7 @@ export interface HyperliquidProviderOptions {
 }
 
 export function createHyperliquidProvider(options: HyperliquidProviderOptions = {}): MarketDataProvider {
-  const assets = Object.values(COINS)
+  const assets = Object.values(HYPERLIQUID_COINS)
   let socket: ReconnectingSocket | null = null
 
   return {
@@ -60,7 +61,7 @@ export function createHyperliquidProvider(options: HyperliquidProviderOptions = 
         idleTimeoutMs: 60_000,
         onOpen: (send) => {
           awaitingBacklog = true
-          for (const coin of Object.keys(COINS)) {
+          for (const coin of Object.keys(HYPERLIQUID_COINS)) {
             send(JSON.stringify({ method: 'subscribe', subscription: { type: 'trades', coin } }))
           }
         },

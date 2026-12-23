@@ -194,6 +194,89 @@ describe('Station', () => {
     })
   })
 
+  describe('mood', () => {
+    const simulate = (scenario: 'rally' | 'sellOff', seconds: number) => {
+      s.station.setMode('simulation')
+      s.station.setScenario(scenario)
+      vi.advanceTimersByTime(seconds * 1_000)
+    }
+
+    it('follows the simulated market and keeps a history', () => {
+      simulate('rally', 120)
+      expect(state().moodReport).toMatchObject({ emotion: 'euphoria', status: 'live' })
+      expect(s.engine.params.mood?.emotion).toBe('euphoria')
+      const { moodHistory } = state()
+      expect(moodHistory.length).toBeGreaterThan(20)
+      expect(moodHistory.length).toBeLessThanOrEqual(25)
+      expect(moodHistory.every((point) => !point.manual)).toBe(true)
+
+      // Another market starts from nothing.
+      s.station.setScenario('sellOff')
+      expect(state()).toMatchObject({ scenario: 'sellOff', moodReport: null, moodHistory: [] })
+      vi.advanceTimersByTime(120_000)
+      expect(state().moodReport?.emotion).toBe('despair')
+    })
+
+    it('records nothing while live data is missing, and never invents a mood', () => {
+      vi.advanceTimersByTime(120_000)
+      expect(state()).toMatchObject({ mode: 'live', moodHistory: [] })
+      expect(state().moodReport).toMatchObject({ status: 'stale', mood: 0, emotion: 'neutral' })
+    })
+
+    it('accepts a mood by hand in Simulation only, and drops it when leaving', () => {
+      s.station.setMoodOverride({ mood: -80, energy: 90 })
+      expect(state().mood.override).toBeNull()
+
+      s.station.setMode('simulation')
+      s.station.setMoodOverride({ mood: -500, energy: 900 })
+      expect(state().mood.override).toEqual({ mood: -100, energy: 100 })
+      vi.advanceTimersByTime(20_000)
+      expect(state().moodReport).toMatchObject({ status: 'override', emotion: 'despair' })
+      expect(state().moodHistory.at(-1)?.manual).toBe(true)
+
+      s.station.setMode('live')
+      expect(state().mood.override).toBeNull()
+      vi.advanceTimersByTime(1_000)
+      expect(state().moodReport?.status).not.toBe('override')
+    })
+
+    it('can be switched off', () => {
+      s.station.setMode('simulation')
+      s.station.setMood({ enabled: false, moodSensitivity: 9 })
+      vi.advanceTimersByTime(1_000)
+      expect(state().mood).toMatchObject({ enabled: false, moodSensitivity: 2 })
+      expect(state().moodReport).toBeNull()
+      expect(s.engine.params.mood).toBeNull()
+    })
+
+    it('hands the scale to the listener when one is chosen, but not for a new key', () => {
+      s.station.setTonality({ ...state().tonality, root: 4 })
+      expect(state().mood.followMode).toBe(true)
+      s.station.setScale('lydian')
+      expect(state().mood.followMode).toBe(false)
+      expect(s.engine.tonality).toEqual({ root: 4, scale: 'lydian' })
+    })
+
+    it('says in the log when the new harmony is heard', async () => {
+      s.station.setMode('simulation')
+      s.station.setMoodOverride({ mood: 0, energy: 50 })
+      vi.advanceTimersByTime(1_000)
+      await s.station.play()
+      s.engine.advance(16)
+      s.station.setMoodOverride({ mood: -40, energy: 50 })
+      vi.advanceTimersByTime(1_000)
+      const heard = () => state().events.filter((e) => e.metric === 'mood heard from')
+      s.engine.advance(47)
+      expect(heard()).toEqual([])
+      s.engine.advance(2)
+      expect(heard()).toHaveLength(1)
+      expect(heard()[0]).toMatchObject({ value: 'bar 5', target: 'Harmony', direction: 'down', timing: 'now', mode: 'simulation' })
+      expect(heard()[0].effect).toMatch(/^Neutral → Melancholy over .+, arriving in A Minor$/)
+      const ids = state().events.map((e) => e.id)
+      expect(new Set(ids).size).toBe(ids.length)
+    })
+  })
+
   describe('recording', () => {
     it('starts playback, records from the bar line and stores the take on Stop', async () => {
       s.station.setMode('simulation')

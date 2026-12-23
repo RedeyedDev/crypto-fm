@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { PRESETS, getPreset } from '../music/presets'
 import { INSTRUMENTS, STEPS_PER_BAR } from '../music/types'
-import { makeParams } from '../test/fixtures'
+import { EMOTIONS } from '../music/mood/emotions'
+import { makeMood, makeParams } from '../test/fixtures'
 import { LIMITER_THRESHOLD_DB, MAX_GAIN, OUTPUT_CEILING, channelGains, defaultMix, faderToGain, panPosition, softClip } from './mixer'
 import type { MixState } from './mixer'
 import { Sequencer } from './sequencer'
@@ -109,7 +110,7 @@ describe('output ceiling', () => {
 
 describe('polyphony', () => {
   /** Most voices sounding at once, counting release tails, over a range of market states and seeds. */
-  function voicesNeeded(presetIndex: number, id: 'lead' | 'arp' | 'atmos'): number {
+  function voicesNeeded(presetIndex: number, id: 'lead' | 'arp' | 'atmos', moods = false): number {
     const preset = PRESETS[presetIndex]
     const { release } = preset.sound[id].envelope
     let most = 0
@@ -119,7 +120,13 @@ describe('polyphony', () => {
           const params = makeParams({ bpm, density: 1, tensionLevel, allDrives: { level: 4, energy: 1, colorLevel: 2 } })
           const s = new Sequencer({ preset, tonality: preset.tonality, params, seed })
           const stepSec = 15 / bpm
-          const spans = run(s, STEPS_PER_BAR * 12).flatMap((f) =>
+          const frames = moods
+            ? EMOTIONS.flatMap((emotion) => {
+                s.setParams({ ...params, mood: makeMood({ emotion, surge: 1, energyLevel: 4, development: 2 }) })
+                return run(s, STEPS_PER_BAR * 8)
+              })
+            : run(s, STEPS_PER_BAR * 12)
+          const spans = frames.flatMap((f) =>
             f.events
               .filter((e) => e.instrument === id)
               .map((e) => ({ from: f.absStep * stepSec, to: (f.absStep + e.length) * stepSec + release + 0.1 })),
@@ -136,6 +143,13 @@ describe('polyphony', () => {
       const { polyphony } = PRESETS[i].sound[id]
       // Single-voice parts are meant to cut the previous note off.
       if (polyphony > 1) expect(polyphony, id).toBeGreaterThanOrEqual(voicesNeeded(i, id))
+    }
+  })
+
+  it.each(PRESETS.map((p, i) => [p.name, i] as const))('%s has enough voices for every mood and the changes between them', (_name, i) => {
+    for (const id of ['lead', 'arp', 'atmos'] as const) {
+      const { polyphony } = PRESETS[i].sound[id]
+      if (polyphony > 1) expect(polyphony, id).toBeGreaterThanOrEqual(voicesNeeded(i, id, true))
     }
   })
 })
@@ -235,5 +249,33 @@ describe('Sequencer', () => {
     const kicks = frames.flatMap((f) => f.events).filter((e) => e.drum === 'kick')
     expect(kicks.length).toBeLessThan(4)
     expect(frames[0].pattern?.bar).toBe(1)
+  })
+
+  it('waits for the next phrase before it changes the harmony, and leads there first', () => {
+    const s = sequencer()
+    const feel = (emotion: 'neutral' | 'melancholy') => s.setParams(makeParams({ mood: makeMood({ emotion }) }))
+    const patterns = (bars: number) => run(s, STEPS_PER_BAR * bars).flatMap((f) => f.pattern ?? [])
+    feel('neutral')
+    const [first] = patterns(1)
+    feel('melancholy')
+    const rest = patterns(3)
+    expect(rest.every((p) => p.tonality.scale === first.tonality.scale)).toBe(true)
+    const leading = patterns(4)
+    expect(leading[0].harmony).toMatchObject({ from: 'neutral', emotion: 'melancholy' })
+    expect(leading.map((p) => p.tonality.scale)).toEqual(['dorian', 'dorian', 'minor', 'minor'])
+    const arrived = patterns(4)
+    expect(arrived[0].harmony).toMatchObject({ from: null, emotion: 'melancholy' })
+    expect(arrived[0].chordDegree).toBe(0)
+  })
+
+  it('starts directly in the current mood after a change of preset or key', () => {
+    const s = sequencer()
+    s.setParams(makeParams({ mood: makeMood({ emotion: 'neutral' }) }))
+    run(s, STEPS_PER_BAR)
+    s.setParams(makeParams({ mood: makeMood({ emotion: 'despair' }) }))
+    s.setTonality({ root: 5, scale: 'minor' })
+    const [frame] = run(s, 1)
+    expect(frame.pattern?.harmony).toMatchObject({ from: null, emotion: 'despair' })
+    expect(frame.pattern?.tonality).toEqual({ root: 5, scale: 'phrygian' })
   })
 })

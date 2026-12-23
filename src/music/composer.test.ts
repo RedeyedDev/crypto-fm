@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { makeParams } from '../test/fixtures'
+import { Sequencer } from '../audio/sequencer'
+import { hashSeed } from '../lib/rng'
+import { makeMood, makeParams } from '../test/fixtures'
 import type { ParamsOverride } from '../test/fixtures'
 import { composeBar, createPhrase, euclid } from './composer'
 import type { ComposeContext } from './composer'
+import { EMOTIONS } from './mood/emotions'
+import type { EmotionId } from './mood/emotions'
+import type { PhraseHarmony } from './mood/harmony'
 import { PRESETS, getPreset } from './presets'
 import type { PresetDefinition } from './presets'
 import { SCALE_IDS, isInScale } from './theory'
@@ -344,5 +349,160 @@ describe('euclid', () => {
       expect(euclid(pulses, 16, 5).filter(Boolean)).toHaveLength(pulses)
     }
     expect(euclid(99, 16).filter(Boolean)).toHaveLength(16)
+  })
+})
+
+/** Plays a series of emotions, one phrase each, the way the sequencer would. */
+function journey(preset: PresetDefinition, emotions: EmotionId[], params: ParamsOverride = {}, seed = 1): BarPattern[] {
+  let previous: PhraseHarmony | null = null
+  return emotions.flatMap((emotion, index) => {
+    const mood = makeMood({ emotion, mood: EMOTIONS.indexOf(emotion) / 2 - 1, ...params.mood })
+    const ctx = context(preset, { ...params, mood }, undefined, seed)
+    const phrase = createPhrase(ctx, index, previous)
+    previous = phrase.harmony
+    return [0, 1, 2, 3].map((bar) => composeBar(ctx, phrase, index * 4 + bar))
+  })
+}
+
+const EVERYTHING: EmotionId[] = ['neutral', 'melancholy', 'despair', 'despair', 'melancholy', 'neutral', 'optimism', 'euphoria', 'despair', 'neutral', 'euphoria']
+const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length
+
+describe('music under the Mood Engine', () => {
+  it('leaves every preset exactly as it was while the engine is off', () => {
+    // Fingerprints of 64 bars per preset, taken before the Mood Engine existed.
+    const original = {
+      minimalTechno: 1151179440,
+      deepHouse: 2682646210,
+      ambient: 3743711135,
+      darkTechno: 1125837204,
+      cyberpunk: 3820070788,
+    }
+    const now = PRESETS.map((preset) => {
+      const sequencer = new Sequencer({ preset, tonality: preset.tonality, seed: 7, params: makeParams() })
+      const numbers: number[] = []
+      for (let bar = 0; bar < 64; bar++) {
+        const level = bar % 5
+        const colorLevel = (bar % 3) as 0 | 1 | 2
+        const direction = (colorLevel - 1) as -1 | 0 | 1
+        const allDrives = { level, energy: level / 4, colorLevel, direction }
+        sequencer.setParams(makeParams({ density: (bar % 7) / 6, tensionLevel: bar % 4, allDrives }))
+        for (let step = 0; step < STEPS_PER_BAR; step++) {
+          for (const e of sequencer.advance().events) {
+            numbers.push(e.step, e.midi, Math.round(e.velocity * 1e6), Math.round(e.length * 1e4), e.ratchet ?? 0)
+          }
+        }
+      }
+      return [preset.id, hashSeed(...numbers)]
+    })
+    expect(Object.fromEntries(now)).toEqual(original)
+  })
+
+  it('keeps every sounding note inside the mode of its bar, also across changes', () => {
+    for (const preset of PRESETS) {
+      for (const state of MARKET_STATES) {
+        for (const surge of [0, 1] as const) {
+          const bars = journey(preset, EVERYTHING, { ...state, mood: { surge, energyLevel: 4 } as never }, 3)
+          bars.forEach((pattern, i) => {
+            for (const event of pattern.events) {
+              if (event.drum) continue
+              expect(event.velocity).toBeGreaterThan(0)
+              expect(event.velocity).toBeLessThanOrEqual(1)
+              expect(event.midi).toBeGreaterThanOrEqual(24)
+              expect(event.midi).toBeLessThanOrEqual(100)
+              const lastBar = Math.floor((event.step + event.length - 0.001) / STEPS_PER_BAR)
+              for (let b = 0; b <= lastBar && bars[i + b]; b++) {
+                expect(isInScale(event.midi, bars[i + b].tonality), `${preset.id} ${event.instrument} bar ${i}+${b}`).toBe(true)
+              }
+            }
+          })
+        }
+      }
+    }
+  })
+
+  it('changes harmony and melody with the mood, not only the sound', () => {
+    for (const preset of PRESETS) {
+      const params: ParamsOverride = { density: 1, drives: { lead: { level: 3 } } }
+      const pitches = (emotion: EmotionId, id: InstrumentId) =>
+        [1, 2, 3, 4, 5, 6].flatMap((seed) => notesOf(journey(preset, [emotion, emotion], params, seed), id).map((n) => n.midi))
+      const classes = (emotion: EmotionId) => [...new Set(pitches(emotion, 'atmos').map((m) => m % 12))].sort().join()
+      expect(new Set(EMOTIONS.map(classes)).size, preset.id).toBeGreaterThanOrEqual(4)
+      const [despair, , neutral, , euphoria] = EMOTIONS.map((emotion) => mean(pitches(emotion, 'lead')))
+      expect(despair).toBeLessThan(neutral)
+      expect(neutral).toBeLessThan(euphoria)
+    }
+  })
+
+  it('lets phrases fall in Melancholy and rise in Optimism', () => {
+    const slope = (emotion: EmotionId) => {
+      const steps: number[] = []
+      for (const preset of PRESETS) {
+        for (let seed = 1; seed <= 12; seed++) {
+          const phrase = createPhrase(context(preset, { mood: makeMood({ emotion }), drives: { lead: { level: 4 } } }, undefined, seed), 0)
+          const { notes } = phrase.lead
+          steps.push(notes[notes.length - 1].degree - notes[0].degree)
+        }
+      }
+      return mean(steps)
+    }
+    expect(slope('melancholy')).toBeLessThan(-1)
+    expect(slope('optimism')).toBeGreaterThan(1)
+  })
+
+  it('sounds different in a violent crash and a violent rally', () => {
+    for (const preset of PRESETS) {
+      const params: ParamsOverride = { density: 1, allDrives: { level: 4, energy: 1 }, mood: { energy: 1, energyLevel: 4 } as never }
+      const crash = journey(preset, ['despair', 'despair'], params)
+      const rally = journey(preset, ['euphoria', 'euphoria'], params)
+      const rhythm = (bars: BarPattern[]) => notesOf(bars, 'perc').map((e) => [e.step, e.midi])
+      // Same intensity, same drums, other notes.
+      expect(rhythm(crash)).toEqual(rhythm(rally))
+      expect(crash[0].tonality.scale).not.toBe(rally[0].tonality.scale)
+      expect(notesOf(crash, 'atmos').map((e) => e.midi)).not.toEqual(notesOf(rally, 'atmos').map((e) => e.midi))
+    }
+  })
+
+  it('keeps the beat, the bass rhythm and the sounds of the genre in every state', () => {
+    for (const preset of PRESETS) {
+      for (const emotion of EMOTIONS) {
+        const bars = journey(preset, [emotion], { density: 1, allDrives: { level: 3 } })
+        const kicks = bars[0].events.filter((e) => e.drum === 'kick').map((e) => e.step)
+        preset.drums.kick.forEach((velocity, step) => {
+          if (velocity > 0) expect(kicks).toContain(step)
+        })
+        expect(bars[0].events.filter((e) => e.instrument === 'bass').map((e) => e.step)).toEqual([...preset.bass.rhythms[3]])
+      }
+    }
+  })
+
+  it('repeats the melody for a whole section while the market is neutral', () => {
+    const preset = getPreset('minimalTechno')
+    const lead = (emotion: EmotionId) => {
+      const bars = journey(preset, [emotion, emotion], { drives: { lead: { level: 4 } } })
+      return [bars.slice(0, 4), bars.slice(4)].map((phrase) => notesOf(phrase, 'lead').map((e) => e.step))
+    }
+    const [first, second] = lead('neutral')
+    expect(second).toEqual(first)
+    const [a, b] = lead('optimism')
+    expect(b).not.toEqual(a)
+  })
+
+  it('plays fills more often as energy rises, and none in genres without fills', () => {
+    const fills = (preset: PresetDefinition, energyLevel: number, colorLevel: 0 | 1 | 2 = 1) =>
+      [0, 1, 2, 3].filter((index) => {
+        const ctx = context(preset, { mood: makeMood({ energyLevel }), drives: { perc: { colorLevel } } })
+        return createPhrase(ctx, index).perc.fills
+      }).length
+    expect([0, 2, 4].map((level) => fills(getPreset('darkTechno'), level))).toEqual([1, 2, 4])
+    // The volatility of HYPE still has a say.
+    expect([0, 1, 2].map((color) => fills(getPreset('darkTechno'), 2, color as 0 | 1 | 2))).toEqual([1, 2, 4])
+    const without = PRESETS.filter((preset) => preset.drums.fill === 'none')
+    for (const preset of without) expect(fills(preset, 4)).toBe(0)
+  })
+
+  it('makes the same decisions for the same input', () => {
+    for (const preset of PRESETS) {
+      expect(journey(preset, EVERYTHING, MARKET_STATES[2], 9)).toEqual(journey(preset, EVERYTHING, MARKET_STATES[2], 9))
+    }
   })
 })

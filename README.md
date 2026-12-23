@@ -2,7 +2,9 @@
 
 # Crypto FM
 
-A generative electronic music station played by the cryptocurrency market. Live trades in BTC, ETH, SOL, HYPE and DOGE steer a bassline, a lead, an arpeggiator, percussion and hi-hats in real time.
+A generative electronic music station played by the cryptocurrency market. Live trades in BTC, ETH, SOL, HYPE and DOGE steer a bassline, a lead, an arpeggiator, percussion and hi-hats in real time. The mood of the whole market, from Despair to Euphoria, sets the harmony.
+
+Don't watch the market. Feel it.
 
 The music is composed by deterministic rules, not by an AI model. The same market data always produces the same music. It reacts to the market and does not predict it; nothing here is a financial indicator.
 
@@ -50,8 +52,8 @@ Without `VITE_LISTENERS_URL`, or while the server does not answer, no number is 
 
 ## Two views, one station
 
-- **Listen** is the radio: the wordmark, the visualizer, the genre dial, the five coins and the transport.
-- **Studio** (`#studio`) is the console: tempo, key, a mixer strip per instrument, sensitivities, the event log and the recordings.
+- **Listen** is the radio: the wordmark, the market mood, the visualizer, the genre dial, the five coins and the transport.
+- **Studio** (`#studio`) is the console: tempo, key, the Mood Engine, a mixer strip per instrument, sensitivities, the event log and the recordings.
 
 Switching between them changes only the presentation; the music keeps playing. In the visualizer every slab is a frequency band, and it lights up with the name of the coin when that coin plays a note at that pitch. While the station is stopped, the slabs show the traded volume of the last minutes. The needle of the genre dial stands at the current tempo.
 
@@ -61,6 +63,13 @@ Switching between them changes only the presentation; the music keeps playing. I
 |---|---|---|
 | BTC, ETH, SOL, DOGE | Binance spot (USDT pairs) | `<symbol>@aggTrade` combined stream |
 | HYPE | Hyperliquid perpetual | `trades` subscription |
+
+The order books of the same venues support the market mood. They run on their own sockets, so losing them never affects the trades:
+
+| Asset | Feed | Synchronization |
+|---|---|---|
+| BTC, ETH, SOL, DOGE | `<symbol>@depth@1000ms` and a REST snapshot of 1000 levels | Local book: updates are buffered, matched with the snapshot by update ID and applied in sequence. A gap discards the book and starts over. |
+| HYPE | `l2Book` with `nSigFigs: 4` | Every message is a complete book; late ones are dropped. |
 
 Trades pass through these steps before they can influence anything:
 
@@ -83,10 +92,95 @@ Trades pass through these steps before they can influence anything:
 | HYPE trading activity | Percussion | Activity sets the intensity and backbeat, buying adds syncopated kicks, volatility adds phrase-end fills |
 | DOGE trade frequency | Hi-hats | Frequency selects the pattern, volume opens the hats and strengthens accents, imbalance moves the accent |
 | Total volume | Rhythmic density | Share of the optional notes that play, in every part, and how often chords appear |
-| Market volatility | Filter and tempo | Filter cutoff and sweep depth, tempo within the range of the preset |
+| Market volatility | Filter and tempo | Filter cutoff and sweep depth, tempo within the range of the preset. With the Mood Engine on, mood shares the filter and energy sets the tempo |
 | Buy/sell imbalance | Stereo and tension | Buyers pull the field right, sellers left; the size selects tenser chords and wider leaps |
 
 Each route has a sensitivity control. ×0 disconnects it from the market, ×1 is the design of the preset, ×2 doubles it. The event log lists every change with the metric that caused it.
+
+## Market mood
+
+The Mood Engine reads two independent numbers from the market and lets them shape the whole composition. Every coin still plays its own instrument. Switched off in Studio, the music is note for note what the presets alone produce.
+
+- **Mood**, −100 to +100: selling against buying pressure.
+- **Energy**, 0 to 100: how intense the trading is, in either direction.
+
+A slow decline (−45, 15) and a crash (−90, 95) are both dark, but one is a slow lament and the other a storm. The states are a creative reading of the market, not a forecast.
+
+### Calculation
+
+**Mood** of a coin is a weighted mean of three signals, each normalized to −1..1:
+
+| Signal | Weight | Source |
+|---|---|---|
+| Executed trades | 60% | Aggressive buying minus aggressive selling, as a share of the traded value. Binance reports the maker side (`m: true` is an aggressive sell), Hyperliquid the aggressor (`B` or `A`). |
+| Momentum | 25% | Price move of the window, relative to a typical move of that coin over the same time |
+| Order book | 15% | Bids against asks within 25 bps of the mid price. Near orders count more, and no 2.5 bps step counts for more than three times the median step, so a single wall cannot dominate. |
+
+A missing signal is not neutral: its weight goes to the others. The order book only ever supports executed trades. Without trades it is ignored.
+
+**Energy** combines volatility (40%), traded value (35%) and trade frequency (25%), each on a logarithmic scale around what is normal for the coin. The reference slowly follows the coin's own level.
+
+Three rolling windows run side by side:
+
+| Window | Used for |
+|---|---|
+| 30 seconds | Bursts: a fill and a richer chord. 40% of Energy. |
+| 5 minutes | The mood. 60% of Energy. |
+| 15 minutes | How far the chord progression develops. A change against this trend needs more evidence. |
+
+The market is the weighted mean of the coins: BTC 35%, ETH 25%, SOL 15%, HYPE and DOGE 12.5% each. A coin without fresh trades is left out and its weight is shared by the others. If less than half of the total weight is left, the mood is scaled down, so one small coin cannot speak for the market.
+
+### States
+
+| State | Mood |
+|---|---|
+| Despair | below −60 |
+| Melancholy | −60 to −20 |
+| Neutral | −20 to +20 |
+| Optimism | +20 to +60 |
+| Euphoria | above +60 |
+
+A score exactly on a boundary belongs to the state nearer to Neutral. To change the state, the mood has to pass the boundary by 5 points (10 against the 15-minute trend) and stay there for 6 seconds, or 2 when it is far beyond. A state lasts at least 45 seconds. During warm-up the mood fades in from 0 and the state waits. Without fresh trades the state is held and marked, and it continues when trades return. The app never fills a gap with simulated data.
+
+### What the music does
+
+| State | Harmony | Melody | Sound |
+|---|---|---|---|
+| Despair | Darkest mode, minor ninths | Low, narrow, short notes with hard accents | Dull, resonant at high energy, closed hi-hats |
+| Melancholy | Minor sevenths | Long, falling phrases | Soft and distant, closed hi-hats |
+| Neutral | Stacked fourths, neither major nor minor | One motif, repeated for a whole section | As the preset |
+| Optimism | Brighter mode, added ninths | Rising phrases, more fifths in the bass | Opening treble and reverb |
+| Euphoria | Brightest mode, major sevenths and ninths | High, wide leaps | Bright and open |
+
+Energy sets tempo, rhythmic density, how busy percussion, hi-hats and arpeggio are, how often fills come, accents, the filter sweep and how close the reverb sounds.
+
+Every genre has its own modes, chord progressions and strength of expression (`mood` in `src/music/presets/`). Drums, bass rhythms, sounds and tempo range stay those of the genre:
+
+| Preset | Despair | Melancholy | Neutral | Optimism | Euphoria |
+|---|---|---|---|---|---|
+| Minimal Techno | Phrygian | Minor | Dorian | Mixolydian | Major |
+| Deep House | Harmonic minor | Minor | Dorian | Mixolydian | Major |
+| Ambient | Phrygian | Minor | Mixolydian | Major | Lydian |
+| Dark Techno | Locrian | Phrygian | Minor | Dorian | Dorian |
+| Cyberpunk | Phrygian | Minor | Dorian | Mixolydian | Lydian |
+
+**Transitions.** All modes of a station share one tonic. A new mood waits for the next phrase. That phrase begins in the old mode and moves to the new one through chords that belong to both, and the phrase after it opens on the tonic. One phrase crosses at most two states. Chord voices move as little as possible, common notes stay where they are, and no note rings into a mode it does not belong to. Filter, treble, reverb and tempo glide.
+
+**Follow mood** beside the scale lets the mood choose the mode. Choosing a scale by hand switches it off: the mood then still changes chords, melody, rhythm and sound, but not the scale.
+
+### Listening to a situation
+
+In Simulation, Studio offers market situations that always unfold in the same way: slow decline, sell-off, sideways, accumulation, rally, short reversals, bids without trades, and a lost connection. **Set by hand** replaces the measured mood and energy with two faders. It is labeled everywhere, exists only in Simulation and ends when you return to Live.
+
+### Settings
+
+Studio has the sensitivities for mood and energy (×0 to ×2). Everything else is in three files:
+
+| File | Contents |
+|---|---|
+| `src/market/sentiment/config.ts` | Weights of signals and coins, window lengths, smoothing, warm-up, what is normal for each coin, limits for stale books |
+| `src/music/mood/engine.ts` | Hysteresis, confirmation and minimum times, bursts, development |
+| `src/music/mood/profiles.ts` | Chords, melody and dynamics of each state |
 
 ### Musical rules
 
@@ -146,11 +240,13 @@ To see the slots with invented sponsors, run `npm run dev` and open `/?sponsors=
 - **MIDI** is a format 1 file with a tempo track and one track per instrument, ready for FL Studio and other DAWs. All instruments are exported, including muted ones. Drums use General MIDI notes on channel 10.
 - **MIDI output** sends the notes live to a hardware or virtual device in browsers with Web MIDI. Muted channels are not sent.
 
+The music under the Mood Engine is ordinary notes, so its harmony is part of every recording, MIDI file and MIDI output.
+
 ## Architecture
 
 ```
-market/providers ─ trades ─► market/normalize ─ snapshot ─► music/mapper ─ params ─► audio/sequencer ─► audio/engine
-   (sockets, simulation)        (metrics)          │         (+ event log)              │ music/composer      │ Tone.js
+market/providers ─ trades, books ─► market/normalize ─ snapshot ─► music/mapper ─ params ─► audio/sequencer ─► audio/engine
+   (sockets, simulation)        market/sentiment   │         music/mood                 │ music/composer      │ Tone.js
                                                    ▼                                    ▼                     ▼
                                              store/station  ◄──────── app/station ───────────► recording (audio, MIDI)
                                                    ▼
@@ -159,8 +255,8 @@ market/providers ─ trades ─► market/normalize ─ snapshot ─► music/ma
 
 | Folder | Responsibility |
 |---|---|
-| `src/market/` | Venue connections, simulation, metrics. Knows nothing about music. |
-| `src/music/` | Theory, presets, market-to-music mapping, composer. Pure functions and small state machines, no audio and no clock. |
+| `src/market/` | Venue connections, simulation, metrics. Knows nothing about music. `sentiment/` turns trades and books into Mood and Energy. |
+| `src/music/` | Theory, presets, market-to-music mapping, composer. Pure functions and small state machines, no audio and no clock. `mood/` holds the states, the transitions and the harmony. |
 | `src/audio/` | Step sequencer, mixer rules, Tone.js voices and effects. |
 | `src/recording/` | Takes, MIDI file writer, WAV encoder, Web MIDI output. |
 | `src/store/` | Application state (Zustand), data only. |
@@ -172,7 +268,8 @@ Decisions worth knowing:
 
 - **Two clocks.** Market snapshots arrive on their own 500 ms timer. The audio scheduler runs on Tone's transport and picks up the latest parameters at the next bar or beat, so network jitter cannot disturb the timing.
 - **The composer is pure.** Parameters, preset, key, seed and bar number go in, notes come out. This makes the music testable without audio, and it is why audio and MIDI always match.
-- **Colour has one meaning.** Off-white is sound, lime is live market data and whatever it triggers, amber is missing or simulated data, red is recording.
+- **Colour has one meaning.** Off-white is sound, lime is live market data and whatever it triggers, amber is missing or simulated data, red is recording. Mood has a scale of its own, from violet (selling) through grey to mint (buying).
+- **Market and music may disagree for a moment.** The market can change its mood at any time, the music only between phrases. Listen and Studio show the state you hear and announce the next one. The event log has an entry for both moments.
 
 ## Known limitations
 
@@ -181,4 +278,9 @@ Decisions worth knowing:
 - Recordings are held in memory until the page closes; the browser asks before closing a tab with recordings that were not downloaded. A WAV file takes about 11 MB per minute, and converting needs several times that in memory.
 - Audio and MIDI of a take start on the same bar, but the audio file has roughly 100 ms of silence before the first beat.
 - Volumes from Binance (USDT) and Hyperliquid (USD) are added as if they were the same currency.
+- The mood needs about a minute after the start before it can leave Neutral, and 15 minutes until the longest window is full.
+- The order books add roughly 50 MB of traffic per hour. Their snapshots come from Binance's public REST API, which limits requests per address; after three failures the book counts as unavailable, the mood uses trades and momentum, and retries slow down to one every two minutes.
+- Hyperliquid was measured at one book update every 18 seconds or so, although its documentation suggests a faster feed. The book of HYPE is therefore accepted for 45 seconds, the others for 10.
+- What counts as normal energy was measured in December 2026. It adapts, but only partly and slowly, so a lasting change in trading activity calls for new values in `config.ts`.
+- "Aggressive" buying and selling only covers these two venues, not the whole market.
 - Tests run in Chromium. Web MIDI output has not been tested with a physical device.

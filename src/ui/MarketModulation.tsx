@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { formatBps, formatHz, formatRatio, formatUsd } from '../lib/format'
-import { describeProgression, filterCutoff, progressionFor } from '../music/derive'
+import { currentProgression, describeProgression, filterCutoff } from '../music/derive'
 import { getPreset } from '../music/presets'
 import { TENSION_LEVELS } from '../music/types'
 import type { MappingId } from '../music/types'
@@ -31,9 +31,10 @@ export function MarketModulation() {
         input="Volatility"
         value={global ? formatBps(global.raw.volatilityBps, false) : '—'}
         norm={global?.norm.volatility ?? 0}
-        output="Filter and tempo"
+        output={params?.mood ? 'Filter' : 'Filter and tempo'}
       >
-        {params && `${formatHz(filterCutoff(preset, params.filter))}, ${params.bpm.toFixed(1)} BPM`}
+        {params &&
+          `${formatHz(filterCutoff(preset, params.filter))}, ${params.mood ? 'together with the mood' : `${params.bpm.toFixed(1)} BPM`}`}
       </Route>
       <Route
         id="stereoTension"
@@ -44,7 +45,7 @@ export function MarketModulation() {
         output="Stereo and tension"
       >
         {params &&
-          `${side === 'centre' ? 'Centre' : `${Math.round(Math.abs(params.stereo) * 100)}% ${side}`}, tension ${params.tensionLevel + 1} of ${TENSION_LEVELS}, ${describeProgression(progressionFor(preset, params.tensionLevel))}`}
+          `${side === 'centre' ? 'Centre' : `${Math.round(Math.abs(params.stereo) * 100)}% ${side}`}, tension ${params.tensionLevel + 1} of ${TENSION_LEVELS}, ${describeProgression(currentProgression(preset, params))}`}
       </Route>
     </section>
   )

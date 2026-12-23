@@ -6,7 +6,23 @@ import type { Page, WebSocketRoute } from '@playwright/test'
 async function mockExchanges(page: Page) {
   const binance: WebSocketRoute[] = []
   let online = true
-  await page.routeWebSocket(/binance/, (ws) => {
+  // The order books run on their own sockets, beside the trades.
+  const depth = (id: number) => ({ bids: [['44990', '2'], ['44800', '1']], asks: [['45010', '1'], ['45200', '1']], lastUpdateId: id })
+  await page.route(/\/api\/v3\/depth/, (route) =>
+    route.fulfill({ json: depth(100), headers: { 'access-control-allow-origin': '*' } }),
+  )
+  await page.routeWebSocket(/binance.*depth/, (ws) => {
+    let id = 100
+    const timer = setInterval(() => {
+      id++
+      for (const s of ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'DOGEUSDT']) {
+        const data = { e: 'depthUpdate', s, U: id, u: id, b: [['44990', '2']], a: [['45010', '1']] }
+        ws.send(JSON.stringify({ stream: `${s.toLowerCase()}@depth@1000ms`, data }))
+      }
+    }, 200)
+    ws.onClose(() => clearInterval(timer))
+  })
+  await page.routeWebSocket(/binance.*aggTrade/, (ws) => {
     if (!online) {
       void ws.close()
       return
@@ -27,6 +43,14 @@ async function mockExchanges(page: Page) {
   await page.routeWebSocket(/hyperliquid/, (ws) => {
     ws.onMessage((message) => {
       if (!String(message).includes('subscribe')) return
+      if (String(message).includes('l2Book')) {
+        const timer = setInterval(() => {
+          const levels = [[{ px: '64.4', sz: '9', n: 1 }], [{ px: '64.6', sz: '3', n: 1 }]]
+          ws.send(JSON.stringify({ channel: 'l2Book', data: { coin: 'HYPE', time: 1, levels } }))
+        }, 200)
+        ws.onClose(() => clearInterval(timer))
+        return
+      }
       const timer = setInterval(() => {
         const row = { coin: 'HYPE', side: 'B', px: '64.5', sz: '2', time: 1 }
         ws.send(JSON.stringify({ channel: 'trades', data: [row] }))
@@ -137,7 +161,10 @@ test('changes preset, key and tempo while playing', async ({ page }) => {
     await expect.poll(async () => (await bpm()) >= min && (await bpm()) <= max).toBe(true)
   }
   await page.getByLabel('Key', { exact: true }).selectOption({ label: 'E' })
-  await page.getByLabel('Scale', { exact: true }).selectOption({ label: 'Dorian' })
+  await expect(button(page, 'Scale follows market mood')).toHaveAttribute('aria-pressed', 'true')
+  await page.getByLabel('Scale', { exact: true }).selectOption({ label: 'Lydian' })
+  await expect(button(page, 'Scale follows market mood')).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.getByLabel('Scale', { exact: true })).toHaveValue('lydian')
   await page.getByLabel('Tempo', { exact: true }).fill('121')
   await expect(button(page, 'Tempo follows market volatility')).toHaveAttribute('aria-pressed', 'false')
   await expect.poll(bpm).toBe(121)
@@ -206,6 +233,77 @@ test('explains what changed the music', async ({ page }) => {
   await expect.poll(() => log.getByRole('listitem').count(), { timeout: 15_000 }).toBe(4)
   await log.getByRole('button', { name: /Show all/ }).click()
   await expect(log.getByRole('button', { name: 'Show less' })).toHaveAttribute('aria-expanded', 'true')
+})
+
+test('feels the market: shows the mood, its sources and its history', async ({ page }) => {
+  const errors = collectErrors(page)
+  await mockExchanges(page)
+  await page.goto('/')
+  const meter = page.getByRole('group', { name: 'Market mood' })
+  await expect(meter.getByTestId('mood-state')).toHaveText('Neutral')
+  await expect(meter.getByRole('meter', { name: 'Market energy' })).toHaveAttribute('aria-valuenow', /^\d+$/)
+
+  await button(page, 'Studio').click()
+  const panel = page.getByRole('region', { name: 'Market mood' })
+  await expect(panel.getByTestId('mood-BTC')).toContainText('Trades, book')
+  await expect(panel.getByTestId('mood-HYPE')).toContainText('Trades, book')
+  for (const id of ['fast', 'medium', 'slow']) await expect(panel.getByTestId(`window-${id}`)).toBeVisible()
+  await expect(panel.getByRole('img', { name: /^Market mood and energy, last 15 minutes. Now mood/ })).toBeVisible()
+  // Setting the mood by hand belongs to the simulation.
+  await expect(button(page, 'Set mood by hand')).toHaveCount(0)
+
+  await button(page, 'Mood Engine').click()
+  await expect(panel.getByTestId('mood-state')).toHaveCount(0)
+  await button(page, 'Listen').click()
+  await expect(meter).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
+test('calculates the mood from trades alone when the order books cannot be loaded', async ({ page }) => {
+  await mockExchanges(page)
+  await page.route(/\/api\/v3\/depth/, (route) => route.abort())
+  await page.goto('/#studio')
+  const btc = page.getByTestId('mood-BTC')
+  await expect(btc).toContainText('Trades, no book', { timeout: 25_000 })
+  await expect(page.getByTestId('status-binance')).toHaveAttribute('data-state', 'open')
+  await expect(page.getByRole('region', { name: 'Event log' })).toContainText('falls back to trades and momentum')
+})
+
+test('auditions a mood by hand in Simulation, clearly labeled, and carries it into the music', async ({ page }) => {
+  const errors = collectErrors(page)
+  await mockExchanges(page)
+  await page.goto('/#studio')
+  await startSimulation(page)
+  const panel = page.getByRole('region', { name: 'Market mood' })
+  await button(page, 'Set mood by hand').click()
+  await page.getByRole('slider', { name: 'Mood by hand' }).fill('0')
+  await page.getByRole('slider', { name: 'Energy by hand' }).fill('90')
+  await expect(panel.getByText('Set by hand, not market data')).toBeVisible()
+  await page.getByRole('slider', { name: 'Mood by hand' }).fill('-45')
+  // The state is decided now and heard from the next phrase on.
+  await expect(panel.getByTestId('mood-state')).toHaveText('Melancholy', { timeout: 25_000 })
+  await expect(panel.getByTestId('mood-mode')).toHaveText('A Minor')
+  await expect(page.getByLabel('Scale', { exact: true })).toHaveValue('minor')
+  await expect(page.getByRole('region', { name: 'Event log' })).toContainText('Melancholy')
+
+  await page.getByRole('radio', { name: 'Live' }).click()
+  await expect(panel.getByText('Set by hand, not market data')).toHaveCount(0)
+  await expect(page.getByRole('slider', { name: 'Mood by hand' })).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
+test('simulates a chosen market situation', async ({ page }) => {
+  await page.clock.install()
+  await mockExchanges(page)
+  await page.goto('/#studio')
+  await page.getByRole('radio', { name: 'Simulation' }).click()
+  await page.getByLabel('Simulated market').selectOption({ label: 'Sell-off' })
+  await page.clock.runFor(65_000)
+  const panel = page.getByRole('region', { name: 'Market mood' })
+  await expect(panel.getByTestId('mood-state')).toHaveText('Despair')
+  const log = page.getByRole('region', { name: 'Event log' })
+  await log.getByRole('button', { name: /Show all/ }).click()
+  await expect(log.getByRole('listitem').filter({ hasText: 'heavy selling pressure' })).toHaveCount(1)
 })
 
 test('keeps playing while the view changes', async ({ page }) => {

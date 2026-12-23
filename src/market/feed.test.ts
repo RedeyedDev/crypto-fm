@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MarketFeed } from './feed'
-import type { MarketDataProvider, MarketSnapshot, ProviderHandlers, ProviderId, ProviderStatus } from './types'
+import type { BookReading } from './sentiment/types'
+import type { MarketDataProvider, MarketSnapshot, OrderBookProvider, ProviderHandlers, ProviderId, ProviderStatus } from './types'
 
 /** A provider the test controls: it records start/stop and lets the test push trades and statuses. */
 function fakeProvider(id: ProviderId) {
@@ -172,5 +173,70 @@ describe('MarketFeed', () => {
       expect(last.assets[asset].stale).toBe(false)
       expect(last.assets[asset].price).toBeGreaterThan(0)
     }
+  })
+
+  it('runs the order books beside the live trades only, and survives without them', () => {
+    const live = fakeProvider('binance')
+    const sim = fakeProvider('simulation')
+    const book = { started: 0, stopped: 0, push: null as unknown as (reading: BookReading) => void }
+    const books: OrderBookProvider = {
+      label: 'Binance',
+      assets: ['BTC'],
+      start: (onReading) => {
+        book.started++
+        book.push = onReading
+      },
+      stop: () => {
+        book.stopped++
+      },
+    }
+    const feed = new MarketFeed({
+      createLiveProviders: () => [live.provider],
+      createLiveBooks: () => [books],
+      createSimulationProvider: () => sim.provider,
+    })
+    const snapshots: MarketSnapshot[] = []
+    feed.onSnapshot((snapshot) => snapshots.push(snapshot))
+    const btc = () => {
+      live.state.handlers?.onTrade({ asset: 'BTC', price: 100, size: 1, side: 'buy', time: 0 })
+      vi.advanceTimersByTime(500)
+      return snapshots[snapshots.length - 1].sentiment.assets.BTC
+    }
+    feed.start('live')
+    expect(btc()).toMatchObject({ available: true, book: 'none', signals: { book: null } })
+    book.push({ asset: 'BTC', state: 'live', imbalance: 0.4 })
+    expect(btc().book).toBe('live')
+    expect(btc().signals.book).toBeGreaterThan(0)
+    book.push({ asset: 'BTC', state: 'unavailable', imbalance: null })
+    expect(btc()).toMatchObject({ available: true, book: 'unavailable', signals: { book: null } })
+
+    const late = book.push
+    feed.setMode('simulation')
+    expect(book).toMatchObject({ started: 1, stopped: 1 })
+    late({ asset: 'BTC', state: 'live', imbalance: 1 })
+    expect(btc().book).toBe('none')
+    feed.stop()
+  })
+
+  it('starts a scenario from its beginning, and only while simulating', () => {
+    const live = fakeProvider('binance')
+    const sim = fakeProvider('simulation')
+    const chosen: string[] = []
+    const feed = new MarketFeed({
+      createLiveProviders: () => [live.provider],
+      createSimulationProvider: (scenario) => {
+        chosen.push(scenario)
+        return sim.provider
+      },
+    })
+    feed.start('live')
+    feed.setScenario('sellOff')
+    expect(chosen).toEqual([])
+    expect(live.state.started).toBe(1)
+    feed.setMode('simulation')
+    feed.setScenario('rally')
+    feed.setScenario('rally')
+    expect(chosen).toEqual(['sellOff', 'rally'])
+    feed.stop()
   })
 })

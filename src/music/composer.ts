@@ -1,13 +1,17 @@
 import { clamp01 } from '../lib/math'
 import { createRng, hashSeed } from '../lib/rng'
 import type { Rng } from '../lib/rng'
-import { arpOctaves, leadNoteCount, leadSpan, openHatsEnabled, percFillsEnabled, progressionFor } from './derive'
+import { EXPRESSION } from './mood/profiles'
+import type { EmotionExpression } from './mood/profiles'
+import { planHarmony } from './mood/harmony'
+import type { PhraseHarmony } from './mood/harmony'
+import { arpOctaves, expressed, fillInterval, leadNoteCount, leadSpan, openHatsEnabled, progressionFor } from './derive'
 import type { PresetDefinition } from './presets/types'
 import { clampVelocity } from './safety'
-import { chordDegrees, degreeToMidi, scaleLength, snapToChord, tonicNear } from './theory'
+import { chordDegrees, degreeToMidi, isInScale, scaleLength, snapToChord, tonicNear } from './theory'
 import type { Tonality } from './theory'
 import { BARS_PER_PHRASE, DRUM_MIDI, INSTRUMENTS, PHRASES_PER_SECTION, STEPS_PER_BAR } from './types'
-import type { BarPattern, DrumSound, InstrumentId, MusicParams, NoteEvent } from './types'
+import type { BarPattern, DrumSound, InstrumentId, MoodParams, MusicParams, NoteEvent } from './types'
 
 /**
  * The composer: a pure function from (market parameters, preset, key, seed, bar)
@@ -23,6 +27,10 @@ import type { BarPattern, DrumSound, InstrumentId, MusicParams, NoteEvent } from
  * Each optional hit carries a fixed threshold; it plays when the relevant market
  * intensity exceeds it, so a rising market adds notes in a stable order instead
  * of reshuffling the pattern.
+ *
+ * With the Mood Engine on, each phrase also gets a harmonic plan (`mood/harmony.ts`)
+ * and the expression of its emotional state (`mood/profiles.ts`). Rhythms and sounds
+ * always come from the preset.
  */
 
 export interface ComposeContext {
@@ -65,7 +73,14 @@ export interface PhraseState {
   tensionLevel: number
   bass: BassPhrase
   lead: { notes: LeadNote[]; answerShift: number }
-  arp: { gates: readonly number[]; thresholds: number[]; order: -1 | 0 | 1; octaves: number; seventh: boolean }
+  arp: {
+    gates: readonly number[]
+    thresholds: number[]
+    order: -1 | 0 | 1
+    octaves: number
+    /** Chord notes as scale steps above the root. */
+    chord: readonly number[]
+  }
   perc: { clap: boolean; ghostThresholds: number[]; hits: PercHit[]; fills: boolean; pushed: boolean }
   hats: {
     grid: readonly number[]
@@ -76,6 +91,8 @@ export interface PhraseState {
     rolls: boolean
   }
   atmos: { level: number; size: number }
+  /** Null while the Mood Engine is off. */
+  harmony: PhraseHarmony | null
 }
 
 /** Metric weight of each sixteenth: downbeats strongest, odd sixteenths weakest. */
@@ -100,18 +117,46 @@ export function euclid(pulses: number, steps: number, rotation = 0): boolean[] {
 // Phrase level
 // ---------------------------------------------------------------------------
 
-export function createPhrase(ctx: ComposeContext, index: number): PhraseState {
+/** The mood as far as the composer is concerned: null leaves the preset exactly as written. */
+interface Feeling {
+  params: MoodParams
+  expression: EmotionExpression
+  /** How far the genre goes along, 0..1. */
+  strength: number
+}
+
+function feelingOf(ctx: ComposeContext, harmony: PhraseHarmony | null): Feeling | null {
+  const { mood } = ctx.params
+  if (!mood || !harmony) return null
+  // A phrase that leads elsewhere still speaks with the voice it started in.
+  const emotion = harmony.from ?? harmony.emotion
+  return { params: { ...mood, emotion }, expression: EXPRESSION[emotion], strength: ctx.preset.mood.expression }
+}
+
+/** `previous` is the harmony that is sounding now; without it the phrase starts directly in its state. */
+export function createPhrase(ctx: ComposeContext, index: number, previous: PhraseHarmony | null = null): PhraseState {
   const { params, preset, seed } = ctx
+  const harmony = params.mood
+    ? planHarmony(
+        { profile: preset.mood, tonality: ctx.tonality, mood: params.mood, tensionLevel: params.tensionLevel, register: preset.atmos.register },
+        previous,
+      )
+    : null
+  const feeling = feelingOf(ctx, harmony)
   const stream = (id: InstrumentId): Rng => createRng(hashSeed(seed, index, STREAM[id]))
+  // Neutral is hypnotic: the melody returns unchanged for a whole section.
+  const steady = harmony?.emotion === 'neutral' && harmony.from === null
+  const leadIndex = steady ? index - (index % PHRASES_PER_SECTION) : index
   return {
     index,
-    progression: progressionFor(preset, params.tensionLevel),
+    harmony,
+    progression: harmony ? harmony.bars.map((bar) => bar.degree) : progressionFor(preset, params.tensionLevel),
     tensionLevel: params.tensionLevel,
-    bass: createBass(ctx, stream('bass')),
-    lead: createLead(ctx, stream('lead')),
-    arp: createArp(ctx, stream('arp')),
-    perc: createPerc(ctx, stream('perc')),
-    hats: createHats(ctx, stream('hats')),
+    bass: createBass(ctx, stream('bass'), feeling),
+    lead: createLead(ctx, createRng(hashSeed(seed, leadIndex, STREAM.lead)), feeling),
+    arp: createArp(ctx, stream('arp'), feeling),
+    perc: createPerc(ctx, stream('perc'), feeling, index, harmony?.from != null),
+    hats: createHats(ctx, stream('hats'), feeling),
     atmos: {
       level: params.drives.atmos.level,
       size: 3 + (params.tensionLevel >= 1 ? 1 : 0) + (params.tensionLevel >= 3 ? 1 : 0),
@@ -119,13 +164,14 @@ export function createPhrase(ctx: ComposeContext, index: number): PhraseState {
   }
 }
 
-function createBass(ctx: ComposeContext, rng: Rng): BassPhrase {
+function createBass(ctx: ComposeContext, rng: Rng, feeling: Feeling | null): BassPhrase {
   const spec = ctx.preset.bass
   const drive = ctx.params.drives.bass
   const steps = spec.rhythms[Math.min(drive.level, spec.rhythms.length - 1)]
 
   // Stronger momentum unlocks more adventurous intervals.
   const pool = spec.intervals.slice(0, Math.min(spec.intervals.length, 2 + drive.level))
+  if (feeling) pool.push(...feeling.expression.bass)
   const tail = steps.slice(1).map(() => rng.pick(pool))
   if (drive.colorLevel === 2 && tail.length > 0) {
     // A volatile source throws in one octave jump.
@@ -144,7 +190,7 @@ function createBass(ctx: ComposeContext, rng: Rng): BassPhrase {
   }
 }
 
-function createLead(ctx: ComposeContext, rng: Rng): PhraseState['lead'] {
+function createLead(ctx: ComposeContext, rng: Rng, feeling: Feeling | null): PhraseState['lead'] {
   const spec = ctx.preset.lead
   const drive = ctx.params.drives.lead
   const count = leadNoteCount(ctx.preset, drive.level)
@@ -172,12 +218,20 @@ function createLead(ctx: ComposeContext, rng: Rng): PhraseState['lead'] {
   onsets.sort((a, b) => a - b)
 
   // A bounded melodic walk: the price direction biases it up or down.
-  const span = leadSpan(ctx.preset, drive.colorLevel)
-  const low = -Math.floor(span / 2)
+  const mood = feeling?.expression
+  const span = leadSpan(ctx.preset, drive.colorLevel, feeling?.params ?? null)
+  const register = Math.round((mood?.register ?? 0) * (feeling?.strength ?? 0))
+  const low = register - Math.floor(span / 2)
   const high = low + span
-  const upChance = 0.5 + 0.3 * drive.direction
-  const leaps = ctx.params.tensionLevel >= 2 ? [1, 1, 2, 2, 3, 4] : [1, 1, 1, 2, 2, 3]
+  // The coin and the mood both pull at the melody; the mood pulls harder.
+  const upChance = mood ? 0.5 + 0.15 * drive.direction + 0.3 * mood.contour : 0.5 + 0.3 * drive.direction
+  const leaps = mood ? mood.steps : ctx.params.tensionLevel >= 2 ? [1, 1, 2, 2, 3, 4] : [1, 1, 1, 2, 2, 3]
   let degree = rng.pick([0, 2, 4])
+  if (mood) {
+    // Falling phrases need room below, rising ones above.
+    degree = mood.contour < 0 ? high - rng.int(2) : mood.contour > 0 ? low + rng.int(2) : register + degree
+    degree = Math.max(low, Math.min(high, degree))
+  }
   const notes = onsets.map((step, i): LeadNote => {
     if (i > 0) {
       degree += (rng.chance(upChance) ? 1 : -1) * rng.pick(leaps)
@@ -186,7 +240,7 @@ function createLead(ctx: ComposeContext, rng: Rng): PhraseState['lead'] {
       degree = Math.max(low, Math.min(high, degree))
     }
     const gap = (onsets[i + 1] ?? motifSteps) - step
-    const wanted = spec.length[0] + (spec.length[1] - spec.length[0]) * rng.next()
+    const wanted = (spec.length[0] + (spec.length[1] - spec.length[0]) * rng.next()) * (mood ? expressed(ctx.preset, mood.sustain) : 1)
     return {
       step,
       degree,
@@ -196,11 +250,12 @@ function createLead(ctx: ComposeContext, rng: Rng): PhraseState['lead'] {
   })
 
   // The second half of the phrase answers the first by moving its last note.
-  const answerShift = (drive.direction === -1 ? -1 : 1) * rng.pick([1, 2])
+  const falls = mood && mood.contour !== 0 ? mood.contour < 0 : drive.direction === -1
+  const answerShift = (falls ? -1 : 1) * rng.pick([1, 2])
   return { notes, answerShift }
 }
 
-function createArp(ctx: ComposeContext, rng: Rng): PhraseState['arp'] {
+function createArp(ctx: ComposeContext, rng: Rng, feeling: Feeling | null): PhraseState['arp'] {
   const spec = ctx.preset.arp
   const drive = ctx.params.drives.arp
   const gates = spec.gates[Math.min(drive.level, spec.gates.length - 1)]
@@ -208,12 +263,17 @@ function createArp(ctx: ComposeContext, rng: Rng): PhraseState['arp'] {
     gates,
     thresholds: gates.map((_, step) => (1 - STEP_WEIGHT[step]) * 0.5 + rng.next() * 0.3),
     order: drive.direction,
-    octaves: arpOctaves(ctx.preset, drive.colorLevel),
-    seventh: ctx.params.tensionLevel >= 2,
+    octaves: arpOctaves(ctx.preset, drive.colorLevel, feeling?.params ?? null),
+    chord: feeling
+      ? feeling.expression.arpeggio.slice(0, ctx.params.tensionLevel >= 1 ? undefined : 4)
+      : chordDegrees(0, ctx.params.tensionLevel >= 2 ? 4 : 3),
   }
 }
 
-function createPerc(ctx: ComposeContext, rng: Rng): PhraseState['perc'] {
+/** Highest arpeggio note under the Mood Engine: a wide, bright chord must not turn shrill. */
+const ARP_CEILING = 96
+
+function createPerc(ctx: ComposeContext, rng: Rng, feeling: Feeling | null, index: number, leading: boolean): PhraseState['perc'] {
   const spec = ctx.preset.drums
   const drive = ctx.params.drives.perc
   const pulses = Math.round(spec.percPulses[0] + (spec.percPulses[1] - spec.percPulses[0]) * (drive.level / 4))
@@ -229,16 +289,19 @@ function createPerc(ctx: ComposeContext, rng: Rng): PhraseState['perc'] {
       threshold: rng.next() * 0.7,
     })
   })
+  const interval = fillInterval(ctx.preset, drive.colorLevel, feeling?.params ?? null)
+  // A burst gets a fill of its own, and so does the way into a new mood.
+  const special = leading || (feeling !== null && feeling.params.surge !== 0)
   return {
     clap: drive.level >= spec.clapFromLevel,
     ghostThresholds: spec.kickGhost.map((weight) => (weight > 0 ? 1 - weight + (rng.next() - 0.5) * 0.2 : 2)),
     hits,
-    fills: percFillsEnabled(ctx.preset, drive.colorLevel),
+    fills: interval !== null && (special || (index + 1) % interval === 0),
     pushed: drive.direction === 1,
   }
 }
 
-function createHats(ctx: ComposeContext, rng: Rng): PhraseState['hats'] {
+function createHats(ctx: ComposeContext, rng: Rng, feeling: Feeling | null): PhraseState['hats'] {
   const spec = ctx.preset.hats
   const drive = ctx.params.drives.hats
   return {
@@ -248,9 +311,9 @@ function createHats(ctx: ComposeContext, rng: Rng): PhraseState['hats'] {
       if (step % 4 === 0) return 0.2 + rng.next() * 0.2
       return 0.4 + rng.next() * 0.3
     }),
-    open: openHatsEnabled(drive.colorLevel),
+    open: openHatsEnabled(drive.colorLevel, feeling?.params ?? null),
     accentOffbeat: drive.direction !== -1,
-    accent: 0.15 + 0.175 * drive.colorLevel,
+    accent: 0.15 + 0.175 * drive.colorLevel + (feeling ? 0.05 * (feeling.params.energyLevel - 2) : 0),
     rolls: spec.rolls && drive.level >= 3,
   }
 }
@@ -262,6 +325,8 @@ function createHats(ctx: ComposeContext, rng: Rng): PhraseState['hats'] {
 export function composeBar(ctx: ComposeContext, phrase: PhraseState, bar: number): BarPattern {
   const barInPhrase = ((bar % BARS_PER_PHRASE) + BARS_PER_PHRASE) % BARS_PER_PHRASE
   const chordDegree = phrase.progression[barInPhrase % phrase.progression.length]
+  const harmony = phrase.harmony
+  const tonality = harmony?.bars[barInPhrase].tonality ?? ctx.tonality
   const sectionBars = BARS_PER_PHRASE * PHRASES_PER_SECTION
   const frame: BarFrame = {
     ctx,
@@ -269,6 +334,7 @@ export function composeBar(ctx: ComposeContext, phrase: PhraseState, bar: number
     bar,
     barInPhrase,
     chordDegree,
+    tonality,
     lastOfPhrase: barInPhrase === BARS_PER_PHRASE - 1,
     lastOfSection: bar % sectionBars === sectionBars - 1,
   }
@@ -288,9 +354,27 @@ export function composeBar(ctx: ComposeContext, phrase: PhraseState, bar: number
     if (ctx.params.drives[id].presence < 0.05) continue
     writers[id](frame, events)
   }
+  const feeling = feelingOf(ctx, harmony)
+  if (feeling && harmony) {
+    const next = harmony.bars[barInPhrase + 1]?.tonality ?? null
+    for (const event of events) {
+      if (event.drum) continue
+      express(event, feeling)
+      // Pads are planned across bars; everything else must not ring into a mode it does not belong to.
+      const planned = event.instrument === 'atmos' && ctx.preset.atmos.style === 'pad'
+      const crosses = !planned && event.step + event.length > STEPS_PER_BAR
+      if (crosses && next && !isInScale(event.midi, next)) event.length = STEPS_PER_BAR - event.step
+    }
+  }
   for (const event of events) event.velocity = clampVelocity(event.velocity)
   events.sort((a, b) => a.step - b.step)
-  return { bar, phrase: phrase.index, barInPhrase, chordDegree, events, held }
+  return { bar, phrase: phrase.index, barInPhrase, chordDegree, tonality, harmony, events, held }
+}
+
+/** Dynamics of a tonal note: how loud the state speaks, and how hard it leans on the strong beats. */
+function express(event: NoteEvent, { expression, strength }: Feeling): void {
+  const level = 1 + (expression.dynamics - 1) * strength
+  event.velocity *= level * (1 + expression.contrast * strength * (STEP_WEIGHT[event.step] - 0.6))
 }
 
 interface BarFrame {
@@ -299,6 +383,7 @@ interface BarFrame {
   bar: number
   barInPhrase: number
   chordDegree: number
+  tonality: Tonality
   lastOfPhrase: boolean
   lastOfSection: boolean
 }
@@ -371,13 +456,13 @@ function writeHats({ ctx, phrase, lastOfPhrase }: BarFrame, out: NoteEvent[]): v
   }
 }
 
-function writeBass({ ctx, phrase, chordDegree, lastOfPhrase }: BarFrame, out: NoteEvent[]): void {
+function writeBass({ ctx, phrase, chordDegree, tonality, lastOfPhrase }: BarFrame, out: NoteEvent[]): void {
   const spec = ctx.preset.bass
   const drive = ctx.params.drives.bass
   const bass = phrase.bass
-  const length = scaleLength(ctx.tonality)
+  const length = scaleLength(tonality)
   const gate = densityGate(ctx.params.density)
-  const tonic = tonicNear(ctx.tonality, 35)
+  const tonic = tonicNear(tonality, 35)
   // Chords above the subdominant are voiced below the tonic to keep the bass low.
   const rootDegree = chordDegree > 3 ? chordDegree - length : chordDegree
 
@@ -386,7 +471,7 @@ function writeBass({ ctx, phrase, chordDegree, lastOfPhrase }: BarFrame, out: No
     if (!played[i]) return
     const isLast = i === bass.steps.length - 1
     const offset = lastOfPhrase && isLast && i > 0 ? bass.turnaround : bass.offsets[i]
-    let midi = degreeToMidi(ctx.tonality, rootDegree + offset, tonic)
+    let midi = degreeToMidi(tonality, rootDegree + offset, tonic)
     while (midi < 28) midi += 12
     while (midi > 55) midi -= 12
 
@@ -408,13 +493,15 @@ function writeBass({ ctx, phrase, chordDegree, lastOfPhrase }: BarFrame, out: No
   })
 }
 
-function writeLead({ ctx, phrase, barInPhrase, chordDegree }: BarFrame, out: NoteEvent[]): void {
+function writeLead({ ctx, phrase, barInPhrase, chordDegree, tonality }: BarFrame, out: NoteEvent[]): void {
   const spec = ctx.preset.lead
   const { notes, answerShift } = phrase.lead
-  const length = scaleLength(ctx.tonality)
-  const tonic = tonicNear(ctx.tonality, spec.register)
+  const length = scaleLength(tonality)
+  const tonic = tonicNear(tonality, spec.register)
   const motifBar = barInPhrase % 2
   const isAnswer = barInPhrase >= 2
+  // The quietest markets leave the second half of the phrase open.
+  if (isAnswer && ctx.params.mood?.energyLevel === 0) return
 
   notes.forEach((note, i) => {
     if (Math.floor(note.step / STEPS_PER_BAR) !== motifBar) return
@@ -422,9 +509,9 @@ function writeLead({ ctx, phrase, barInPhrase, chordDegree }: BarFrame, out: Not
     const isLast = i === notes.length - 1
     let degree = note.degree + (isAnswer && isLast ? answerShift : 0)
     // Strong beats and phrase endings land on a chord tone; weak beats may pass through any scale note.
-    if (step % 4 === 0 || isLast) degree = snapToChord(degree, chordDegree, ctx.tonality)
+    if (step % 4 === 0 || isLast) degree = snapToChord(degree, chordDegree, tonality)
 
-    out.push({ instrument: 'lead', step, midi: degreeToMidi(ctx.tonality, degree, tonic), velocity: note.velocity, length: note.length })
+    out.push({ instrument: 'lead', step, midi: degreeToMidi(tonality, degree, tonic), velocity: note.velocity, length: note.length })
 
     // Optional chord notes stacked under the melody (stab voicing).
     let added = 0
@@ -434,7 +521,7 @@ function writeLead({ ctx, phrase, barInPhrase, chordDegree }: BarFrame, out: Not
       out.push({
         instrument: 'lead',
         step,
-        midi: degreeToMidi(ctx.tonality, below, tonic),
+        midi: degreeToMidi(tonality, below, tonic),
         velocity: note.velocity * 0.85,
         length: note.length,
       })
@@ -443,15 +530,15 @@ function writeLead({ ctx, phrase, barInPhrase, chordDegree }: BarFrame, out: Not
   })
 }
 
-function writeArp({ ctx, phrase, chordDegree }: BarFrame, out: NoteEvent[]): void {
+function writeArp({ ctx, phrase, chordDegree, tonality }: BarFrame, out: NoteEvent[]): void {
   const spec = ctx.preset.arp
   const drive = ctx.params.drives.arp
   const arp = phrase.arp
-  const length = scaleLength(ctx.tonality)
+  const length = scaleLength(tonality)
   const gate = densityGate(ctx.params.density)
-  const tonic = tonicNear(ctx.tonality, spec.register)
+  const tonic = tonicNear(tonality, spec.register)
 
-  const chord = chordDegrees(chordDegree, arp.seventh ? 4 : 3)
+  const chord = arp.chord.map((step) => chordDegree + step)
   const rising: number[] = []
   for (let octave = 0; octave < arp.octaves; octave++) for (const d of chord) rising.push(d + octave * length)
   rising.sort((a, b) => a - b)
@@ -466,39 +553,47 @@ function writeArp({ ctx, phrase, chordDegree }: BarFrame, out: NoteEvent[]): voi
     const accent = index % 3 === 0
     index++
     if (gate < arp.thresholds[step]) continue
+    let midi = degreeToMidi(tonality, degree, tonic)
+    while (phrase.harmony && midi > ARP_CEILING) midi -= 12
     out.push({
       instrument: 'arp',
       step,
-      midi: degreeToMidi(ctx.tonality, degree, tonic),
+      midi,
       velocity: (accent ? 0.8 : 0.55) * (0.8 + 0.2 * drive.energy),
       length: spec.length,
     })
   }
 }
 
-function writeAtmos({ ctx, phrase, barInPhrase, chordDegree }: BarFrame, out: NoteEvent[], held: number[]): void {
+function writeAtmos({ ctx, phrase, barInPhrase, chordDegree, tonality }: BarFrame, out: NoteEvent[], held: number[]): void {
   const spec = ctx.preset.atmos
   const drive = ctx.params.drives.atmos
-  const length = scaleLength(ctx.tonality)
-  const tonic = tonicNear(ctx.tonality, spec.register)
+  const length = scaleLength(tonality)
+  const tonic = tonicNear(tonality, spec.register)
   const root = chordDegree > 3 ? chordDegree - length : chordDegree
   // Open voicing: root, fifth, third an octave up, then seventh and ninth as tension rises.
-  const voicing = [root, root + 4, root + 2 + length, root + 6, root + 8].slice(0, phrase.atmos.size)
+  const plain = [root, root + 4, root + 2 + length, root + 6, root + 8].slice(0, phrase.atmos.size)
+  const planned = phrase.harmony?.bars
+  const voicing = planned?.[barInPhrase].voicing ?? plain.map((degree) => degreeToMidi(tonality, degree, tonic))
 
   if (spec.style === 'pad') {
     const progression = phrase.progression
-    const changed = barInPhrase === 0 || progression[barInPhrase] !== progression[barInPhrase - 1]
-    if (!changed) {
-      held.push(...voicing.map((degree) => degreeToMidi(ctx.tonality, degree, tonic)))
+    /** Whether a bar still holds the chord of the bar before it. */
+    const holds = (bar: number) =>
+      planned
+        ? planned[bar].voicing.join() === planned[bar - 1].voicing.join()
+        : progression[bar] === progression[bar - 1]
+    if (barInPhrase > 0 && holds(barInPhrase)) {
+      held.push(...voicing)
       return
     }
     let bars = 1
-    while (barInPhrase + bars < BARS_PER_PHRASE && progression[barInPhrase + bars] === chordDegree) bars++
-    for (const degree of voicing) {
+    while (barInPhrase + bars < BARS_PER_PHRASE && holds(barInPhrase + bars)) bars++
+    for (const midi of voicing) {
       out.push({
         instrument: 'atmos',
         step: 0,
-        midi: degreeToMidi(ctx.tonality, degree, tonic),
+        midi,
         velocity: 0.45 + 0.25 * drive.energy,
         length: bars * STEPS_PER_BAR - 0.5,
       })
@@ -510,11 +605,11 @@ function writeAtmos({ ctx, phrase, barInPhrase, chordDegree }: BarFrame, out: No
   const level = phrase.atmos.level
   const hits = level === 0 ? 0 : level === 1 ? (barInPhrase % 2 === 0 ? 1 : 0) : level <= 2 ? 1 : level === 3 ? 2 : 3
   for (const step of spec.steps.slice(0, hits)) {
-    for (const degree of voicing) {
+    for (const midi of voicing) {
       out.push({
         instrument: 'atmos',
         step,
-        midi: degreeToMidi(ctx.tonality, degree, tonic),
+        midi,
         velocity: 0.55 + 0.25 * drive.energy,
         length: spec.length,
       })

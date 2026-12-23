@@ -24,6 +24,18 @@ export const cyberpunk: PresetDefinition = {
     [0, 2, 5, 6],
     [0, 5, 2, 6],
   ],
+  // Cinematic: a collapsing city when dark, neon light in Lydian when bright.
+  mood: {
+    expression: 0.95,
+    modes: { despair: 'phrygian', melancholy: 'minor', neutral: 'dorian', optimism: 'mixolydian', euphoria: 'lydian' },
+    progressions: {
+      despair: [[0, 0, 1, 1], [0, 0, 1, 6], [0, 1, 6, 1]],
+      melancholy: [[0, 0, 5, 5], [0, 6, 5, 5], [0, 6, 5, 4]],
+      neutral: [[0, 0, 0, 0], [0, 0, 6, 6], [0, 6, 3, 3]],
+      optimism: [[0, 0, 3, 3], [0, 0, 6, 3], [0, 6, 3, 4]],
+      euphoria: [[0, 0, 1, 1], [0, 4, 1, 1], [0, 5, 1, 4]],
+    },
+  },
   drums: {
     kick: [1, 0, 0, 0, 0, 0, 0, 0.6, 0, 0, 0.9, 0, 0, 0, 0, 0],
     kickGhost: [0, 0, 0, 0.3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.3, 0, 0.35],

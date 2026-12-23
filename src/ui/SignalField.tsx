@@ -9,7 +9,7 @@ import { useStation } from '../store/station'
 import type { StationState } from '../store/station'
 import { placeLabel } from './noteLabels'
 import type { LabelSpot } from './noteLabels'
-import { CANVAS_FONT, CANVAS_FONT_CONDENSED, COLORS, marketColor } from './palette'
+import { CANVAS_FONT, CANVAS_FONT_CONDENSED, COLORS, marketColor, mixColors } from './palette'
 import { useStationController } from './stationContext'
 import { prefersReducedMotion, useCanvas } from './useFrameLoop'
 
@@ -79,7 +79,7 @@ export function SignalField({ axis = false, className }: { axis?: boolean; class
     // Slabs
     const spectrum = live.current > 0 ? engine.readSpectrum() : null
     const resting = restingLevels(state, count)
-    ctx.fillStyle = mix(COLORS.rest, COLORS.text, live.current)
+    ctx.fillStyle = mixColors(COLORS.rest, COLORS.text, live.current)
     for (let i = 0; i < count; i++) {
       const heard = spectrum ? bandLevel(spectrum, engine.binHz, i / count, (i + 1) / count) : 0
       const target = heard * live.current + resting[i] * (1 - live.current)
@@ -211,10 +211,4 @@ function restingLevels(state: StationState, count: number): number[] {
   if (max <= 0) return flat
   points.forEach((p, i) => (flat[count - points.length + i] = 0.06 + 0.5 * (p.value / max)))
   return flat
-}
-
-function mix(from: string, to: string, t: number): string {
-  const channel = (hex: string, i: number) => parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16)
-  const rgb = [0, 1, 2].map((i) => Math.round(channel(from, i) + (channel(to, i) - channel(from, i)) * t))
-  return `rgb(${rgb.join(' ')})`
 }

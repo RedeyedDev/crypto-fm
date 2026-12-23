@@ -8,12 +8,14 @@ import { INSTRUMENTS, INSTRUMENT_LABELS, INSTRUMENT_SOURCES } from '../music/typ
 import type { InstrumentId } from '../music/types'
 import { useStation } from '../store/station'
 import { Logo } from './Logo'
+import { MoodMeter } from './MoodMeter'
 import { PatternLane } from './PatternLane'
 import { SignalField } from './SignalField'
 import { OffAirSponsor } from './SponsorSlots'
 import { StationDial } from './StationDial'
 import { useStationController } from './stationContext'
 import { prefersReducedMotion, useFrameLoop } from './useFrameLoop'
+import { useHeardMood } from './useMood'
 
 export function ListenView() {
   return (
@@ -22,7 +24,10 @@ export function ListenView() {
         <h1 style={{ viewTransitionName: 'wordmark' }}>
           <Logo className="max-h-[26dvh] w-full" />
         </h1>
-        <NowPlaying />
+        <div className="lg:w-60">
+          <NowPlaying />
+          <MoodMeter className="mt-3 lg:mt-4" />
+        </div>
       </div>
       <div className="relative mt-5 flex min-h-44 flex-1 basis-0">
         <SignalField className="absolute inset-0 size-full px-4 rack:px-6" />
@@ -42,10 +47,11 @@ export function ListenView() {
 
 function NowPlaying() {
   const bpm = useStation((s) => s.params?.bpm ?? s.manualBpm)
-  const tonality = useStation((s) => s.tonality)
+  const chosen = useStation((s) => s.tonality)
+  const tonality = useHeardMood()?.tonality ?? chosen
   const preset = getPreset(useStation((s) => s.presetId))
   return (
-    <div className="flex items-end gap-x-6 lg:w-60 lg:flex-col lg:items-start lg:gap-y-2">
+    <div className="flex items-end gap-x-6 lg:flex-col lg:items-start lg:gap-y-2">
       <p className="cond text-6xl tabular-nums lg:text-8xl">
         <span data-testid="bpm">{bpm.toFixed(1)}</span>
         <span className="ml-1.5 text-2xl text-dim">BPM</span>

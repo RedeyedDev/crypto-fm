@@ -1,9 +1,12 @@
 import { create } from 'zustand'
 import { DEFAULT_MASTER_VOLUME, defaultMix } from '../audio/mixer'
 import type { MixState } from '../audio/mixer'
+import type { ScenarioId } from '../market/providers/scenarios'
 import type { AssetId, MarketMode, MarketSnapshot, ProviderStatus } from '../market/types'
 import { ASSETS } from '../market/types'
 import type { MappingEvent } from '../music/mapper'
+import { DEFAULT_MOOD_SETTINGS } from '../music/mood/engine'
+import type { MoodReport, MoodSettings } from '../music/mood/engine'
 import { DEFAULT_PRESET_ID, getPreset } from '../music/presets'
 import type { PresetId } from '../music/presets'
 import type { Tonality } from '../music/theory'
@@ -14,6 +17,9 @@ import type { RecordingState, Take } from '../recording/takeRecorder'
 /** Samples kept per series for the charts (one per snapshot, two per second). */
 export const HISTORY_LENGTH = 240
 export const MAX_EVENTS = 200
+/** The mood moves slowly, so 15 minutes are kept at a lower rate. */
+export const MOOD_SAMPLE_MS = 5_000
+export const MOOD_HISTORY_LENGTH = 180
 
 /** Price per asset; for MARKET the total traded volume per second. */
 export type SeriesId = AssetId | 'MARKET'
@@ -21,6 +27,16 @@ export type SeriesId = AssetId | 'MARKET'
 export interface SeriesPoint {
   time: number
   value: number
+}
+
+export interface MoodPoint {
+  time: number
+  /** -100..100 */
+  mood: number
+  /** 0..100 */
+  energy: number
+  /** Set by hand in Simulation, not measured. */
+  manual: boolean
 }
 
 export interface StationState {
@@ -34,11 +50,18 @@ export interface StationState {
   manualBpm: number
   mix: MixState
   sensitivity: Sensitivity
+  mood: MoodSettings
 
   mode: MarketMode
+  /** What the simulated market does. */
+  scenario: ScenarioId
   statuses: ProviderStatus[]
   snapshot: MarketSnapshot | null
   history: Record<SeriesId, SeriesPoint[]>
+
+  /** What the Mood Engine makes of the market. Null while it is off or without data. */
+  moodReport: MoodReport | null
+  moodHistory: MoodPoint[]
 
   params: MusicParams | null
   events: MappingEvent[]
@@ -78,10 +101,14 @@ export function initialState(): StationState {
     manualBpm: (preset.bpmRange[0] + preset.bpmRange[1]) / 2,
     mix: defaultMix(),
     sensitivity: preset.sensitivity,
+    mood: DEFAULT_MOOD_SETTINGS,
     mode: 'live',
+    scenario: 'free',
     statuses: [],
     snapshot: null,
     history: emptyHistory(),
+    moodReport: null,
+    moodHistory: [],
     params: null,
     events: [],
     pattern: null,

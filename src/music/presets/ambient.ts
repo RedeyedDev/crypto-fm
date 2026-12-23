@@ -24,6 +24,18 @@ export const ambient: PresetDefinition = {
     [0, 5, 1, 1],
     [0, 5, 1, 4],
   ],
+  // The widest emotional range: from a Phrygian drone to the I–II shimmer of Lydian.
+  mood: {
+    expression: 1,
+    modes: { despair: 'phrygian', melancholy: 'minor', neutral: 'mixolydian', optimism: 'major', euphoria: 'lydian' },
+    progressions: {
+      despair: [[0, 0, 0, 0], [0, 0, 1, 1], [0, 1, 0, 6]],
+      melancholy: [[0, 0, 5, 5], [0, 0, 3, 3], [0, 6, 5, 4]],
+      neutral: [[0, 0, 0, 0], [0, 0, 6, 6], [0, 0, 3, 6]],
+      optimism: [[0, 0, 3, 3], [0, 0, 5, 3], [0, 2, 3, 3]],
+      euphoria: [[0, 0, 1, 1], [0, 5, 1, 1], [0, 5, 1, 4]],
+    },
+  },
   drums: {
     kick: [0.7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.45, 0, 0, 0, 0, 0],
     kickGhost: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],

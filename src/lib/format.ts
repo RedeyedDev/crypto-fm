@@ -14,6 +14,12 @@ export function formatRatio(value: number): string {
   return `${sign(value)}${Math.round(Math.abs(value) * 100)}%`
 }
 
+/** Mood with an explicit sign, e.g. "−42". */
+export function formatMood(value: number): string {
+  const rounded = Math.round(value)
+  return `${sign(rounded)}${Math.abs(rounded)}`
+}
+
 /** Compact dollar amount, e.g. "$1.24M". */
 export function formatUsd(value: number): string {
   const magnitude = Math.abs(value)

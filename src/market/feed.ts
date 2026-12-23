@@ -3,14 +3,22 @@ import { DEFAULT_AGGREGATOR_CONFIG } from './normalize/assetAggregator'
 import type { AggregatorConfig } from './normalize/assetAggregator'
 import { MarketAggregator } from './normalize/marketAggregator'
 import { createBinanceProvider } from './providers/binance'
+import { createBinanceBookProvider } from './providers/binanceBook'
 import { createHyperliquidProvider } from './providers/hyperliquid'
+import { createHyperliquidBookProvider } from './providers/hyperliquidBook'
+import type { ScenarioId } from './providers/scenarios'
 import { createSimulationProvider } from './providers/simulation'
-import type { MarketDataProvider, MarketMode, MarketSnapshot, ProviderStatus } from './types'
+import type { SentimentConfig } from './sentiment/config'
+import type { BookReading } from './sentiment/types'
+import type { MarketDataProvider, MarketMode, MarketSnapshot, OrderBookProvider, ProviderStatus } from './types'
 
 export interface MarketFeedOptions {
   config?: AggregatorConfig
+  sentiment?: SentimentConfig
   createLiveProviders?: () => MarketDataProvider[]
-  createSimulationProvider?: () => MarketDataProvider
+  /** Defaults to the venues' books, or to none when the live providers are replaced. */
+  createLiveBooks?: () => OrderBookProvider[]
+  createSimulationProvider?: (scenario: ScenarioId) => MarketDataProvider
   now?: () => number
 }
 
@@ -31,10 +39,13 @@ export class MarketFeed {
   private readonly aggregator: MarketAggregator
   private readonly now: () => number
   private readonly liveFactory: () => MarketDataProvider[]
-  private readonly simulationFactory: () => MarketDataProvider
+  private readonly booksFactory: () => OrderBookProvider[]
+  private readonly simulationFactory: (scenario: ScenarioId) => MarketDataProvider
 
   private currentMode: MarketMode = 'live'
+  private scenario: ScenarioId = 'free'
   private providers: MarketDataProvider[] = []
+  private books: OrderBookProvider[] = []
   private statuses: ProviderStatus[] = []
   private timer: ReturnType<typeof setInterval> | null = null
   private lastTickAt = 0
@@ -45,10 +56,13 @@ export class MarketFeed {
 
   constructor(options: MarketFeedOptions = {}) {
     this.config = options.config ?? DEFAULT_AGGREGATOR_CONFIG
-    this.aggregator = new MarketAggregator(this.config)
+    this.aggregator = new MarketAggregator(this.config, options.sentiment)
     this.now = options.now ?? Date.now
     this.liveFactory = options.createLiveProviders ?? (() => [createBinanceProvider(), createHyperliquidProvider()])
-    this.simulationFactory = options.createSimulationProvider ?? (() => createSimulationProvider())
+    this.booksFactory =
+      options.createLiveBooks ??
+      (options.createLiveProviders ? () => [] : () => [createBinanceBookProvider(), createHyperliquidBookProvider()])
+    this.simulationFactory = options.createSimulationProvider ?? ((scenario) => createSimulationProvider({ scenario }))
   }
 
   get mode(): MarketMode {
@@ -95,11 +109,18 @@ export class MarketFeed {
     if (this.timer) this.startProviders()
   }
 
+  /** Chooses what the simulated market does. A running simulation starts over with it. */
+  setScenario(scenario: ScenarioId): void {
+    if (scenario === this.scenario) return
+    this.scenario = scenario
+    if (this.timer && this.currentMode === 'simulation') this.startProviders()
+  }
+
   private startProviders(): void {
     this.stopProviders()
     this.aggregator.reset()
     const generation = ++this.generation
-    this.providers = this.currentMode === 'live' ? this.liveFactory() : [this.simulationFactory()]
+    this.providers = this.currentMode === 'live' ? this.liveFactory() : [this.simulationFactory(this.scenario)]
     this.statuses = this.providers.map((p) => ({
       id: p.id,
       label: p.label,
@@ -110,8 +131,12 @@ export class MarketFeed {
       retryAt: null,
     }))
     this.emitStatuses()
+    const onBook = (reading: BookReading) => {
+      if (generation === this.generation) this.aggregator.setBook(reading, this.now())
+    }
     for (const provider of this.providers) {
       provider.start({
+        onBook,
         onTrade: (trade) => {
           if (generation === this.generation) this.aggregator.addTrade(trade, this.now())
         },
@@ -122,12 +147,15 @@ export class MarketFeed {
         },
       })
     }
+    this.books = this.currentMode === 'live' ? this.booksFactory() : []
+    for (const book of this.books) book.start(onBook)
   }
 
   private stopProviders(): void {
     this.generation++
-    for (const provider of this.providers) provider.stop()
+    for (const provider of [...this.providers, ...this.books]) provider.stop()
     this.providers = []
+    this.books = []
     this.statuses = []
   }
 

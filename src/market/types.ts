@@ -1,5 +1,7 @@
 /** Shared market-data types. Nothing in this folder knows about music or audio. */
 
+import type { BookReading, MarketSentiment } from './sentiment/types'
+
 export const ASSETS = ['BTC', 'ETH', 'SOL', 'HYPE', 'DOGE'] as const
 export type AssetId = (typeof ASSETS)[number]
 
@@ -42,6 +44,8 @@ export interface ProviderStatus {
 export interface ProviderHandlers {
   onTrade(trade: Trade): void
   onStatus(status: ProviderStatus): void
+  /** Only the simulation reports books here. Live books have providers of their own. */
+  onBook?(reading: BookReading): void
 }
 
 /** A source of trades. Live venues and the simulation implement the same contract. */
@@ -50,6 +54,14 @@ export interface MarketDataProvider {
   readonly label: string
   readonly assets: readonly AssetId[]
   start(handlers: ProviderHandlers): void
+  stop(): void
+}
+
+/** A source of order book imbalance, independent of the trade feeds. */
+export interface OrderBookProvider {
+  readonly label: string
+  readonly assets: readonly AssetId[]
+  start(onReading: (reading: BookReading) => void): void
   stop(): void
 }
 
@@ -112,4 +124,6 @@ export interface MarketSnapshot {
   mode: MarketMode
   assets: Record<AssetId, AssetMetrics>
   global: GlobalMetrics
+  /** Mood and Energy, per asset and for the market as a whole. */
+  sentiment: MarketSentiment
 }

@@ -4,21 +4,26 @@ import type { AudioEngine } from '../audio/types'
 import { clamp, clamp01 } from '../lib/math'
 import { hashSeed } from '../lib/rng'
 import type { MarketFeed } from '../market/feed'
+import type { ScenarioId } from '../market/providers/scenarios'
 import { ASSETS } from '../market/types'
 import type { MarketMode, MarketSnapshot } from '../market/types'
+import { describeProgression } from '../music/derive'
 import { MarketMapper } from '../music/mapper'
+import { EMOTION_LABELS, emotionIndex } from '../music/mood/emotions'
+import type { MoodReport, MoodSettings } from '../music/mood/engine'
 import { getPreset } from '../music/presets'
 import type { PresetId } from '../music/presets'
 import { clampBpm } from '../music/safety'
-import type { Tonality } from '../music/theory'
+import { tonalityLabel } from '../music/theory'
+import type { ScaleId, Tonality } from '../music/theory'
 import { SENSITIVITY_MAX, SENSITIVITY_MIN } from '../music/types'
-import type { InstrumentId, MappingId } from '../music/types'
+import type { BarPattern, InstrumentId, MappingId } from '../music/types'
 import { MidiOutput } from '../recording/midiOut'
 import { TakeRecorder, audioExtension, downloadBlob } from '../recording/takeRecorder'
 import type { Take } from '../recording/takeRecorder'
 import { encodeWav } from '../recording/wav'
-import { HISTORY_LENGTH, MAX_EVENTS, emptyHistory, useStation } from '../store/station'
-import type { SeriesPoint } from '../store/station'
+import { HISTORY_LENGTH, MAX_EVENTS, MOOD_HISTORY_LENGTH, MOOD_SAMPLE_MS, emptyHistory, useStation } from '../store/station'
+import type { MoodPoint, SeriesPoint } from '../store/station'
 
 export interface StationDeps {
   feed: MarketFeed
@@ -47,6 +52,7 @@ export class Station {
       sensitivity: s.sensitivity,
       bpmAuto: s.bpmAuto,
       manualBpm: s.manualBpm,
+      mood: s.mood,
     })
     this.recorder = new TakeRecorder({
       engine,
@@ -69,9 +75,10 @@ export class Station {
     const unsubscribe = [
       this.feed.onStatus((statuses) => useStation.setState({ statuses })),
       this.feed.onSnapshot((snapshot) => this.handleSnapshot(snapshot)),
-      this.engine.onStep((frame) =>
-        useStation.setState(frame.pattern ? { step: frame.step, pattern: frame.pattern } : { step: frame.step }),
-      ),
+      this.engine.onStep((frame) => {
+        useStation.setState(frame.pattern ? { step: frame.step, pattern: frame.pattern } : { step: frame.step })
+        if (frame.pattern) this.logTransition(frame.pattern)
+      }),
       this.engine.onSchedule((scheduled) => {
         this.recorder.handleFrame(scheduled)
         this.midiOut.send(scheduled, channelGains(useStation.getState().mix))
@@ -133,6 +140,38 @@ export class Station {
     this.engine.setTonality(tonality)
   }
 
+  /** Choosing a scale by hand takes it out of the hands of the mood. */
+  setScale(scale: ScaleId): void {
+    this.setMood({ followMode: false })
+    this.setTonality({ ...useStation.getState().tonality, scale })
+  }
+
+  // --- Mood ----------------------------------------------------------------
+
+  setMood(change: Partial<Omit<MoodSettings, 'override'>>): void {
+    const next = { ...useStation.getState().mood, ...change }
+    this.applyMood({
+      ...next,
+      moodSensitivity: clamp(next.moodSensitivity, SENSITIVITY_MIN, SENSITIVITY_MAX),
+      energySensitivity: clamp(next.energySensitivity, SENSITIVITY_MIN, SENSITIVITY_MAX),
+    })
+  }
+
+  /** Mood and Energy by hand, or null to follow the data again. Refused outside Simulation. */
+  setMoodOverride(override: { mood: number; energy: number } | null): void {
+    const { mode, mood } = useStation.getState()
+    if (override && mode !== 'simulation') return
+    this.applyMood({
+      ...mood,
+      override: override && { mood: clamp(override.mood, -100, 100), energy: clamp(override.energy, 0, 100) },
+    })
+  }
+
+  private applyMood(mood: MoodSettings): void {
+    useStation.setState({ mood })
+    this.mapper.setMood(mood)
+  }
+
   setBpmAuto(bpmAuto: boolean): void {
     const { params, manualBpm, presetId } = useStation.getState()
     // Taking over by hand starts from the tempo that is playing.
@@ -176,10 +215,27 @@ export class Station {
   /** The only way between live and simulated data: an explicit choice by the listener. */
   setMode(mode: MarketMode): void {
     if (mode === useStation.getState().mode) return
+    // A mood set by hand belongs to the simulation and must not reach live data.
+    this.setMoodOverride(null)
+    this.startOver()
+    useStation.setState({ mode })
+    this.feed.setMode(mode)
+  }
+
+  /** Chooses the situation the simulated market is in, and starts it from the beginning. */
+  setScenario(scenario: ScenarioId): void {
+    const state = useStation.getState()
+    if (scenario === state.scenario) return
+    if (state.mode === 'simulation') this.startOver()
+    useStation.setState({ scenario })
+    this.feed.setScenario(scenario)
+  }
+
+  /** Forgets everything learned from one market before listening to another one. */
+  private startOver(): void {
     this.lastSnapshotAt = null
     this.mapper.reset()
-    useStation.setState({ mode, snapshot: null, history: emptyHistory() })
-    this.feed.setMode(mode)
+    useStation.setState({ snapshot: null, history: emptyHistory(), moodReport: null, moodHistory: [] })
   }
 
   clearEvents(): void {
@@ -255,7 +311,7 @@ export class Station {
   private handleSnapshot(snapshot: MarketSnapshot): void {
     const dtMs = this.lastSnapshotAt === null ? 0 : clamp(snapshot.time - this.lastSnapshotAt, 0, 5_000)
     this.lastSnapshotAt = snapshot.time
-    const { params, events } = this.mapper.update(snapshot, dtMs)
+    const { params, mood, events } = this.mapper.update(snapshot, dtMs)
     this.engine.setParams(params)
 
     useStation.setState((s) => {
@@ -272,9 +328,34 @@ export class Station {
         snapshot,
         history,
         params,
+        moodReport: mood,
+        moodHistory: sampleMood(s.moodHistory, snapshot.time, mood),
         events: events.length > 0 ? [...events.reverse(), ...s.events].slice(0, MAX_EVENTS) : s.events,
       }
     })
+  }
+
+  /** The mapper reports what the market asks for; this reports what the music does about it, when it does it. */
+  private logTransition({ bar, barInPhrase, harmony }: BarPattern): void {
+    if (barInPhrase !== 0 || !harmony?.from) return
+    const { mode } = useStation.getState()
+    const chords = describeProgression(harmony.bars.map(({ degree }) => degree))
+    const arrival = harmony.bars[harmony.bars.length - 1].tonality
+    const event = this.mapper.createEvent(
+      {
+        source: 'MARKET',
+        metric: 'mood heard from',
+        value: `bar ${bar + 1}`,
+        norm: 0,
+        direction: emotionIndex(harmony.emotion) > emotionIndex(harmony.from) ? 'up' : 'down',
+        target: 'Harmony',
+        effect: `${EMOTION_LABELS[harmony.from]} → ${EMOTION_LABELS[harmony.emotion]} over ${chords}, arriving in ${tonalityLabel(arrival).replace('#', '♯')}`,
+        timing: 'now',
+      },
+      Date.now(),
+      mode,
+    )
+    useStation.setState((s) => ({ events: [event, ...s.events].slice(0, MAX_EVENTS) }))
   }
 
   private updateChannel(id: InstrumentId, change: Partial<ChannelState>): void {
@@ -298,6 +379,15 @@ export class Station {
     const { snapshot } = useStation.getState()
     return hashSeed(...ASSETS.map((id) => Math.round((snapshot?.assets[id].price ?? 0) * 1e4)))
   }
+}
+
+/** Gaps in the data stay gaps: nothing is recorded while the market is silent. */
+function sampleMood(points: MoodPoint[], time: number, report: MoodReport | null): MoodPoint[] {
+  if (!report || report.status === 'stale') return points
+  const last = points[points.length - 1]
+  if (last && time - last.time < MOOD_SAMPLE_MS) return points
+  const { mood, energy, status } = report
+  return [...points.slice(-(MOOD_HISTORY_LENGTH - 1)), { time, mood, energy, manual: status === 'override' }]
 }
 
 function append(points: SeriesPoint[], time: number, value: number): SeriesPoint[] {

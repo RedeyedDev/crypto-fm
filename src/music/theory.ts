@@ -7,6 +7,7 @@ export const SCALES = {
   minor: [0, 2, 3, 5, 7, 8, 10],
   dorian: [0, 2, 3, 5, 7, 9, 10],
   phrygian: [0, 1, 3, 5, 7, 8, 10],
+  locrian: [0, 1, 3, 5, 6, 8, 10],
   harmonicMinor: [0, 2, 3, 5, 7, 8, 11],
   major: [0, 2, 4, 5, 7, 9, 11],
   lydian: [0, 2, 4, 6, 7, 9, 11],
@@ -23,6 +24,7 @@ export const SCALE_LABELS: Record<ScaleId, string> = {
   minor: 'Minor',
   dorian: 'Dorian',
   phrygian: 'Phrygian',
+  locrian: 'Locrian',
   harmonicMinor: 'Harmonic minor',
   major: 'Major',
   lydian: 'Lydian',
@@ -38,6 +40,11 @@ export interface Tonality {
 }
 
 const mod = (n: number, m: number): number => ((n % m) + m) % m
+
+/** Semitones above the tonic, in order. */
+export function scaleTones(scale: ScaleId): readonly number[] {
+  return SCALES[scale]
+}
 
 export function scaleLength(tonality: Tonality): number {
   return SCALES[tonality.scale].length

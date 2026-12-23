@@ -25,6 +25,18 @@ export const darkTechno: PresetDefinition = {
     [0, 1, 0, 6],
     [0, 1, 0, 5],
   ],
+  // Stays dark: even its euphoria keeps the minor third and only gains the bright sixth of Dorian.
+  mood: {
+    expression: 0.55,
+    modes: { despair: 'locrian', melancholy: 'phrygian', neutral: 'minor', optimism: 'dorian', euphoria: 'dorian' },
+    progressions: {
+      despair: [[0, 0, 0, 0], [0, 0, 0, 1], [0, 1, 0, 4]],
+      melancholy: [[0, 0, 0, 1], [0, 0, 1, 1], [0, 1, 0, 6]],
+      neutral: [[0, 0, 0, 0], [0, 0, 0, 6], [0, 0, 5, 6]],
+      optimism: [[0, 0, 0, 3], [0, 0, 3, 3], [0, 0, 6, 3]],
+      euphoria: [[0, 0, 3, 6], [0, 3, 6, 3], [0, 2, 3, 6]],
+    },
+  },
   drums: {
     kick: beats([1, 0, 0, 0]),
     kickGhost: [0, 0, 0, 0, 0, 0, 0.2, 0, 0, 0, 0, 0.3, 0, 0, 0.45, 0],

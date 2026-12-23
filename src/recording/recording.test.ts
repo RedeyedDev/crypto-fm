@@ -3,7 +3,8 @@ import { Sequencer } from '../audio/sequencer'
 import type { ScheduledFrame } from '../audio/types'
 import { getPreset } from '../music/presets'
 import { INSTRUMENTS } from '../music/types'
-import { makeParams } from '../test/fixtures'
+import { isInScale } from '../music/theory'
+import { makeMood, makeParams } from '../test/fixtures'
 import { encodeMidi, encodeVarLen } from './midiFile'
 import { MidiTake, PPQ, TICKS_PER_STEP } from './midiTake'
 import { TakeRecorder, audioExtension } from './takeRecorder'
@@ -189,6 +190,35 @@ describe('MIDI export', () => {
       [0, 124],
       [16 * TICKS_PER_STEP, 126],
     ])
+  })
+})
+
+describe('mood in the MIDI export', () => {
+  it('writes the changing harmony into the file exactly as it was played', () => {
+    const preset = getPreset('deepHouse')
+    const sequencer = new Sequencer({ preset, tonality: preset.tonality, params: makeParams(), seed: 3 })
+    const take = new MidiTake()
+    const bars: { scale: string; notes: number[] }[] = []
+    for (const emotion of ['neutral', 'melancholy', 'melancholy'] as const) {
+      sequencer.setParams(makeParams({ density: 1, mood: makeMood({ emotion }) }))
+      for (let i = 0; i < 64; i++) {
+        const frame = sequencer.advance()
+        if (frame.pattern) {
+          const tonal = frame.pattern.events.filter((e) => !e.drum)
+          bars.push({ scale: frame.pattern.tonality.scale, notes: tonal.map((e) => e.midi).sort((a, b) => a - b) })
+          expect(tonal.every((e) => isInScale(e.midi, frame.pattern!.tonality))).toBe(true)
+        }
+        take.add({ frame, time: 0, stepSec: 15 / frame.bpm, swing: 0, delayMs: 0 })
+      }
+    }
+    const scales = [...Array(6).fill('dorian'), ...Array(6).fill('minor')]
+    expect(bars.map((bar) => bar.scale)).toEqual(scales)
+    const barTicks = 16 * TICKS_PER_STEP
+    const written = parseMidi(take.encode('mood')).tracks.slice(3).flatMap((t) => t.notes)
+    bars.forEach((bar, i) => {
+      const notes = written.filter((n) => Math.floor(n.tick / barTicks) === i).map((n) => n.midi)
+      expect(notes.sort((a, b) => a - b)).toEqual(bar.notes)
+    })
   })
 })
 
