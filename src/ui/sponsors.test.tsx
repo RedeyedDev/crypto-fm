@@ -26,6 +26,12 @@ describe('booked sponsors', () => {
     )
     expect(wrong).toEqual([])
   })
+
+  it('have their pictures in public/', () => {
+    const files = Object.keys(import.meta.glob('/public/**')).map((path) => path.replace('/public/', ''))
+    const pictures = all.flatMap(({ logo, banner }) => [logo, banner]).filter((file) => file !== undefined)
+    expect(pictures.filter((file) => !files.includes(file))).toEqual([])
+  })
 })
 
 describe('isRunning', () => {

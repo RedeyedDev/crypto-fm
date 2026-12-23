@@ -292,6 +292,21 @@ test('swaps the large sponsor for a name in the bottom bar while music plays', a
   await expect(onAir).toHaveCount(0)
 })
 
+test('shows a picture banner whole on a phone and on a desktop', async ({ page }) => {
+  await page.clock.install()
+  await mockExchanges(page)
+  await page.goto('/?sponsors=demo')
+  const banner = page.getByRole('img', { name: /^Mockup Coffee/ })
+  for (let turn = 0; turn < 4 && !(await banner.isVisible()); turn++) await page.clock.fastForward(20_000)
+  for (const viewport of [{ width: 360, height: 740 }, { width: 1440, height: 900 }]) {
+    await page.setViewportSize(viewport)
+    const box = (await banner.boundingBox())!
+    expect(box.width / box.height).toBeCloseTo(1200 / 628, 1)
+    expect(box.width).toBeGreaterThan(280)
+    expect(box.x + box.width).toBeLessThanOrEqual(viewport.width)
+  }
+})
+
 test('lets sponsors take turns, but not under the pointer', async ({ page }) => {
   await page.clock.install()
   await mockExchanges(page)

@@ -29,6 +29,23 @@ export function OffAirSponsor() {
 function OffAirTurns() {
   const { sponsor, hold } = useSponsorTurn(SPONSORS.offAir)
   if (!sponsor) return null
+  if (sponsor.banner) {
+    return (
+      <SponsorLink
+        key={sponsor.name}
+        sponsor={sponsor}
+        {...hold}
+        className="arrive group absolute inset-y-0 left-4 flex max-w-[calc(100%-2rem)] flex-col justify-center gap-1.5 bg-ink md:pr-4 rack:left-6"
+      >
+        <span className="text-xs text-dim group-hover:text-text">Sponsor</span>
+        <img
+          src={sponsor.banner}
+          alt={[sponsor.name, sponsor.line].filter(Boolean).join('. ')}
+          className="h-[calc(100%-1.5rem)] max-h-80 max-w-full self-start object-contain object-left"
+        />
+      </SponsorLink>
+    )
+  }
   return (
     <SponsorLink
       key={sponsor.name}

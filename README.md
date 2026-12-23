@@ -133,6 +133,8 @@ offAir: [
 
 Both days count in full, in UTC, by the clock of the visitor's device. `npm test` rejects dates that don't exist or are the wrong way round, and the deployment runs it. The list is part of the public page, so future sponsors can be found in its source before their first day.
 
+The off-air slot shows the sponsor's name and `line`, a `logo`, or a finished picture. For a picture, put a file of 1200 × 628 px (JPG, PNG or WebP, up to about 200 KB) into `public/sponsors/` and set `banner: 'sponsors/acme.jpg'`. It is shown between 290 and 611 px wide, always whole, so text in it should be at least 60 px high.
+
 Sponsors of one slot whose days overlap take turns: they change every 20 seconds, starting with a random one, and wait while the pointer is on the slot or the tab is hidden. Empty slots take up no space. Every slot is labelled "Sponsor" and opens in a new tab.
 
 To see the slots with invented sponsors, run `npm run dev` and open `/?sponsors=demo`; the demo is not part of the production build.

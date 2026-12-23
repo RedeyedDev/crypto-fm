@@ -8,6 +8,11 @@ export interface Sponsor {
   line?: string
   /** File in `public/`, e.g. "sponsors/acme.svg", shown in the off-air slot. Light artwork on a transparent background. */
   logo?: string
+  /**
+   * File in `public/` with a finished picture, 1200 × 628 px, e.g. "sponsors/acme.jpg". Fills the off-air slot in place
+   * of name, line and logo, which are then only read out by screen readers.
+   */
+  banner?: string
   /** First and last day of the booking, e.g. "2027-01-31". Both days count in full, in UTC. Without a day there is no limit. */
   firstDay?: string
   lastDay?: string
@@ -53,10 +58,22 @@ const HEADPHONES: Sponsor = {
   line: 'Headphones that stay out of the way.',
 }
 
+const BANNER: Sponsor = {
+  name: 'Mockup Coffee',
+  url: 'https://example.com/',
+  line: 'A picture of 1200 × 628 pixels.',
+  // Plain text without function calls, or the production build would keep it. "%23" stands for "#".
+  banner:
+    'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="628" font-family="sans-serif" font-weight="700">' +
+    '<rect width="1200" height="628" fill="%232b4bff"/><circle cx="960" cy="314" r="190" fill="%23ffd9c2"/>' +
+    '<text x="70" y="300" font-size="110" fill="white">Mockup</text><text x="70" y="420" font-size="110" fill="white">Coffee</text>' +
+    '<text x="70" y="540" font-size="44" fill="white">1200 × 628</text></svg>',
+}
+
 /** Invented sponsors to judge the slots with: `npm run dev`, then open /?sponsors=demo. */
 const DEMO: SponsorPlan = {
   stations: { darkTechno: [SYNTHS], ambient: [RECORDS] },
-  offAir: [SYNTHS, RECORDS, HEADPHONES],
+  offAir: [SYNTHS, BANNER, RECORDS, HEADPHONES],
   onAir: [HEADPHONES, SYNTHS, RECORDS],
 }
 
