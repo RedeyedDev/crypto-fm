@@ -3,11 +3,20 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#090909" />
+    <meta name="description" content="Internet radio where live cryptocurrency trades play the music. The market is the DJ." />
+    <style>
+      body { background: #090909 }
+      .splash { display: grid; place-items: center; min-height: 100dvh }
+      .splash img { width: min(70vw, 720px); height: auto }
+    </style>
     <title>Crypto FM</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="splash"><img src="/crypto-fm-wave.svg" width="1154" height="284" alt="Crypto FM" /></div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

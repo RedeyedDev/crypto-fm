@@ -15,7 +15,7 @@ export function EventLog() {
   return (
     <section aria-label="Event log" className="min-w-0 flex-1 px-4 py-4 rack:px-6">
       <div className="mb-3 flex items-center gap-4">
-        <h2 className="wide font-bold">What changed the music</h2>
+        <h2 className="cond text-3xl">What changed the music</h2>
         <button
           type="button"
           aria-expanded={open}
@@ -50,20 +50,20 @@ export function EventLog() {
 function Entry({ event }: { event: MappingEvent }) {
   const up = event.direction === 'up'
   return (
-    <li className="grid gap-x-4 border-t border-line py-2 md:grid-cols-[6.5rem_minmax(0,1fr)_minmax(0,1.2fr)]">
-      <span className="font-mono text-xs leading-5 text-dim">
+    <li className="grid gap-x-4 border-t border-line py-2 md:grid-cols-[8.5rem_minmax(0,1fr)_minmax(0,1.2fr)]">
+      <span className="fig text-dim">
         {formatClock(event.time)}
-        {event.mode === 'simulation' && <span className="text-warn"> sim</span>}
+        {event.mode === 'simulation' && <span className="text-warn"> simulated</span>}
       </span>
       <span className="min-w-0">
-        <span className="text-acid" aria-label={up ? 'up' : 'down'}>
+        <span className="text-market" aria-label={up ? 'up' : 'down'}>
           {up ? '▲' : '▼'}
         </span>{' '}
         {event.source === 'MARKET' ? 'Market' : event.source} {event.metric}{' '}
-        <span className="font-mono text-xs whitespace-nowrap text-dim">{event.value}</span>
+        <span className="fig whitespace-nowrap text-dim">{event.value}</span>
       </span>
       <span className="min-w-0">
-        <span className="text-violet-soft">→</span> {event.target}: {event.effect}
+        <span className="text-dim">→</span> {event.target}: {event.effect}
         {event.timing === 'next phrase' && <span className="text-dim"> (next phrase)</span>}
       </span>
     </li>

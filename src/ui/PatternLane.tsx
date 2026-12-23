@@ -8,7 +8,7 @@ const DRUM_ROWS: Partial<Record<InstrumentId, readonly DrumSound[]>> = {
 }
 
 /** The bar being played: drums as one row per sound, pitched parts as a small piano roll. */
-export function PatternLane({ id }: { id: InstrumentId }) {
+export function PatternLane({ id, className }: { id: InstrumentId; className?: string }) {
   const pattern = useStation((s) => s.pattern)
   const step = useStation((s) => s.step)
   const rows = DRUM_ROWS[id]
@@ -31,7 +31,7 @@ export function PatternLane({ id }: { id: InstrumentId }) {
   const noteHeight = Math.max(3, rowHeight - 1)
 
   return (
-    <svg viewBox="0 0 160 40" preserveAspectRatio="none" className="h-10 w-full bg-panel" aria-hidden>
+    <svg viewBox="0 0 160 40" preserveAspectRatio="none" className={`w-full bg-panel ${className ?? ''}`} aria-hidden>
       {[0, 4, 8, 12].map((beat) => (
         <rect key={beat} x={beat * 10} width={0.5} height={40} className="fill-line" />
       ))}
@@ -46,8 +46,8 @@ export function PatternLane({ id }: { id: InstrumentId }) {
             y={rowOf(n) * rowHeight + (rowHeight - noteHeight) / 2}
             width={Math.max(3, width)}
             height={noteHeight}
-            className={sounding ? 'fill-text' : 'fill-violet'}
-            opacity={sounding ? 1 : 0.45 + 0.55 * n.velocity}
+            className={sounding ? 'fill-market' : 'fill-text'}
+            opacity={sounding ? 1 : 0.3 + 0.5 * n.velocity}
           />
         )
       })}

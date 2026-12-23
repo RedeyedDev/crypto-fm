@@ -2,7 +2,7 @@ import { useRef } from 'react'
 import { formatPrice, formatUsd } from '../lib/format'
 import { useStation } from '../store/station'
 import type { SeriesId } from '../store/station'
-import { CANVAS_FONT, COLORS } from './palette'
+import { CANVAS_FONT, COLORS, marketColor } from './palette'
 import { useCanvas } from './useFrameLoop'
 
 const WINDOW_MS = 110_000
@@ -17,7 +17,9 @@ export function SeriesChart({ id }: { id: SeriesId }) {
   const format = id === 'MARKET' ? (v: number) => `${formatUsd(v)}/s` : formatPrice
 
   const ref = useCanvas((ctx, width, height) => {
-    const points = useStation.getState().history[id]
+    const { history, mode } = useStation.getState()
+    const points = history[id]
+    const tone = marketColor(mode)
     if (points.length < 2) return
     const right = width - 6
     const end = Date.now() - DELAY_MS
@@ -40,7 +42,7 @@ export function SeriesChart({ id }: { id: SeriesId }) {
     ctx.clip()
     ctx.lineWidth = 2
     ctx.lineJoin = 'round'
-    ctx.strokeStyle = COLORS.acid
+    ctx.strokeStyle = tone
     ctx.beginPath()
     points.forEach((p, i) => {
       const x = xOf(p.time)
@@ -56,11 +58,11 @@ export function SeriesChart({ id }: { id: SeriesId }) {
     if (end - last.time < GAP_MS) {
       const t = Math.min(1, Math.max(0, (end - before.time) / (last.time - before.time || 1)))
       const x = Math.min(right, xOf(last.time))
-      ctx.fillStyle = COLORS.panel
+      ctx.fillStyle = COLORS.ink
       ctx.beginPath()
       ctx.arc(x, yOf(before.value + (last.value - before.value) * t), 6, 0, 7)
       ctx.fill()
-      ctx.fillStyle = COLORS.acid
+      ctx.fillStyle = tone
       ctx.beginPath()
       ctx.arc(x, yOf(before.value + (last.value - before.value) * t), 4, 0, 7)
       ctx.fill()

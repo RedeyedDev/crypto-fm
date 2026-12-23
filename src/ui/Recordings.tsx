@@ -9,8 +9,8 @@ import { useStationController } from './stationContext'
 export function Recordings() {
   const takes = useStation((s) => s.takes)
   return (
-    <section aria-label="Recordings" className="border-t border-line px-4 py-4 rack:w-md rack:border-t-0 rack:border-l rack:px-6">
-      <h2 className="wide mb-3 font-bold">Recordings</h2>
+    <section aria-label="Recordings" className="border-t border-line px-4 py-4 rack:border-t-0 rack:border-l rack:px-6">
+      <h2 className="cond mb-3 text-3xl">Recordings</h2>
       {takes.length === 0 ? (
         <p className="text-dim">
           Record captures audio and MIDI together, starting on the next bar. MIDI files keep one track per instrument.
@@ -27,14 +27,14 @@ export function Recordings() {
   )
 }
 
-const LINK = 'h-8 border border-line px-3 hover:border-dim disabled:text-dim'
+const LINK = 'h-9 border border-line px-3 font-semibold hover:border-dim disabled:text-dim'
 
 function TakeRow({ take }: { take: Take }) {
   const station = useStationController()
   const [converting, setConverting] = useState(false)
   return (
     <li className="flex flex-wrap items-center gap-2 border-t border-line py-2.5">
-      <span className="mr-auto font-mono text-xs">
+      <span className="fig mr-auto">
         {formatClock(take.startedAt)} <span className="text-dim">{formatDuration(take.durationMs)}</span>
       </span>
       {take.audio ? (
@@ -64,7 +64,7 @@ function TakeRow({ take }: { take: Take }) {
         type="button"
         aria-label="Delete recording"
         title="Delete recording"
-        className="size-8 text-dim hover:text-text"
+        className="size-9 text-dim hover:text-text"
         onClick={() => station.removeTake(take.id)}
       >
         ✕
@@ -85,7 +85,7 @@ function MidiOut() {
           <Toggle
             pressed={enabled}
             label="MIDI output"
-            on="border-violet text-violet-soft"
+            on="border-acid text-acid"
             className="h-9 px-3"
             onClick={() => void station.setMidiEnabled(!enabled)}
           >

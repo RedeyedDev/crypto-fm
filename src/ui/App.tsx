@@ -1,16 +1,16 @@
 import { useEffect } from 'react'
 import type { Station } from '../app/station'
 import { useStation } from '../store/station'
-import { Display } from './Display'
-import { EventLog } from './EventLog'
-import { MarketModulation } from './MarketModulation'
-import { Recordings } from './Recordings'
-import { RoutingRack } from './RoutingRack'
-import { SourceBar } from './SourceBar'
+import { Deck } from './Deck'
+import { Header } from './Header'
+import { ListenView } from './ListenView'
 import { StationContext } from './stationContext'
-import { TransportBar } from './TransportBar'
+import { StudioView } from './StudioView'
+import { useView } from './useView'
 
 export function App({ station }: { station: Station }) {
+  const view = useView()
+  const mode = useStation((s) => s.mode)
   useEffect(() => station.connect(), [station])
 
   // Space plays and stops, as in any music software, unless a control has the focus.
@@ -27,22 +27,10 @@ export function App({ station }: { station: Station }) {
 
   return (
     <StationContext value={station}>
-      <div className="mx-auto min-h-dvh max-w-[100rem] border-line min-[100rem]:border-x">
-        <TransportBar />
-        <SourceBar />
-        <main>
-          <Display />
-          <RoutingRack />
-          <MarketModulation />
-          <div className="flex flex-col rack:flex-row">
-            <EventLog />
-            <Recordings />
-          </div>
-        </main>
-        <footer className="border-t border-line px-4 py-4 text-xs text-dim rack:px-6">
-          Prices from Binance spot and Hyperliquid perpetuals. The music reacts to the market; it does not predict it and is
-          not financial advice.
-        </footer>
+      <div data-mode={mode} className="mx-auto flex min-h-dvh max-w-[120rem] flex-col">
+        <Header view={view} />
+        {view === 'studio' ? <StudioView /> : <ListenView />}
+        <Deck />
       </div>
     </StationContext>
   )

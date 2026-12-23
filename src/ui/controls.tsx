@@ -39,7 +39,7 @@ export function InputBar({ value, signed }: { value: number; signed: boolean }) 
   const left = signed ? (v < 0 ? 50 - width : 50) : 0
   return (
     <div className="relative h-1.5 bg-raised" aria-hidden>
-      <div className="absolute inset-y-0 bg-acid" style={{ left: `${left}%`, width: `${width}%` }} />
+      <div className="absolute inset-y-0 bg-market" style={{ left: `${left}%`, width: `${width}%` }} />
       {signed && <div className="absolute -inset-y-0.5 left-1/2 w-px bg-dim" />}
     </div>
   )
@@ -85,7 +85,7 @@ export function Select<T extends string | number>(props: {
         const next = options.find((o) => String(o.value) === event.target.value)
         if (next) onChange(next.value)
       }}
-      className="h-9 min-w-0 border border-line bg-panel px-2 text-text hover:border-dim"
+      className="h-11 min-w-0 border border-line bg-panel px-2 text-text hover:border-dim"
     >
       {options.map((o) => (
         <option key={o.value} value={o.value}>

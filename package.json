@@ -15,7 +15,6 @@
   },
   "dependencies": {
     "@fontsource-variable/archivo": "^5.3.1",
-    "@fontsource-variable/martian-mono": "^5.3.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "tone": "^15.1.22",

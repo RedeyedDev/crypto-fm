@@ -29,10 +29,10 @@ export function SensitivityControl({ id }: { id: MappingId }) {
         max={SENSITIVITY_MAX}
         step={0.1}
         valueText={value === 0 ? 'off' : text}
-        tone="var(--color-acid)"
+        tone="var(--color-market)"
         onChange={(v) => station.setSensitivity(id, v)}
       />
-      <span className="w-9 shrink-0 text-right font-mono text-xs">{value === 0 ? 'off' : text}</span>
+      <span className="fig w-9 shrink-0 text-right">{value === 0 ? 'off' : text}</span>
     </div>
   )
 }

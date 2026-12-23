@@ -1,0 +1,140 @@
+import { useEffect, useState } from 'react'
+import { formatDuration } from '../lib/format'
+import type { MappingEvent } from '../music/mapper'
+import { useStation } from '../store/station'
+import { Fader, Toggle } from './controls'
+import { useStationController } from './stationContext'
+import { useNow } from './useNow'
+
+/** Transport and master volume. Stays in place in both views, so Play is always where it was. */
+export function Deck() {
+  return (
+    <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-line bg-ink px-4 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:gap-x-4 rack:flex-nowrap rack:px-6 rack:pt-3">
+      <PlayButton />
+      <RecordButton />
+      <Caption />
+      <MasterVolume />
+    </div>
+  )
+}
+
+function PlayButton() {
+  const station = useStationController()
+  const playback = useStation((s) => s.playback)
+  const playing = playback === 'playing'
+  return (
+    <button
+      type="button"
+      onClick={() => void (playing ? station.stop() : station.play())}
+      disabled={playback === 'starting'}
+      className={`cond flex h-14 flex-1 items-center justify-center gap-3 border text-4xl transition-colors md:h-16 md:w-52 md:flex-none ${
+        playing ? 'border-text text-text hover:bg-raised' : 'border-acid bg-acid text-ink hover:border-text hover:bg-text'
+      }`}
+    >
+      <svg viewBox="0 0 10 10" className="size-6 fill-current" aria-hidden>
+        {playing ? <rect width="10" height="10" /> : <path d="M1 0 L10 5 L1 10 Z" />}
+      </svg>
+      {playing ? 'Stop' : 'Play'}
+    </button>
+  )
+}
+
+function RecordButton() {
+  const station = useStationController()
+  const recording = useStation((s) => s.recording)
+  const since = useStation((s) => s.recordingSince)
+  const now = useNow(recording === 'recording')
+  const label = recording === 'idle' ? 'Record' : recording === 'armed' ? 'Cancel recording' : 'Finish recording'
+  return (
+    <Toggle
+      pressed={recording !== 'idle'}
+      label={label}
+      on="border-rec text-text"
+      className="cond flex h-14 min-w-14 shrink-0 items-center justify-center gap-3 px-3 text-2xl text-text md:h-16 md:w-36"
+      onClick={() => void station.toggleRecording()}
+    >
+      <span className={`size-3.5 rounded-full bg-rec ${recording === 'armed' ? 'blink' : ''}`} aria-hidden />
+      {recording === 'idle' && <span className="max-md:hidden">Record</span>}
+      {recording === 'armed' && 'Next bar'}
+      {recording === 'recording' && <span className="tabular-nums">{formatDuration(now - (since ?? now))}</span>}
+    </Toggle>
+  )
+}
+
+/** One line on what is happening: how to start, why it is silent, or what the market just changed. */
+function Caption() {
+  const station = useStationController()
+  const error = useStation((s) => s.error)
+  const mode = useStation((s) => s.mode)
+  const playback = useStation((s) => s.playback)
+  const stale = useStation((s) => s.snapshot?.global.stale ?? true)
+  const lost = useStation((s) => s.statuses.some((status) => status.state === 'reconnecting'))
+  const event = useHeldEvent()
+  const playing = playback === 'playing'
+
+  if (error) return <CaptionBox title="Playback problem" detail={error} warn />
+  if (mode === 'live' && stale && (playing || lost)) {
+    return (
+      <CaptionBox title="No live trades yet" detail="The instruments stay silent until data arrives." warn>
+        <button
+          type="button"
+          onClick={() => station.setMode('simulation')}
+          className="h-9 shrink-0 border border-warn px-3 font-semibold text-warn hover:bg-warn hover:text-ink"
+        >
+          Use simulation
+        </button>
+      </CaptionBox>
+    )
+  }
+  if (!playing) return <CaptionBox title="The market is the DJ" detail="Five coins, five instruments. Press Play to hear them trade." />
+  if (!event || event.mode !== mode) return <CaptionBox title="Listening to the market" detail="The first change is on its way." />
+  return (
+    <CaptionBox
+      key={event.id}
+      title={`${event.source === 'MARKET' ? 'Market' : event.source} ${event.metric} ${event.value}`}
+      detail={`${event.target}: ${event.effect}`}
+    />
+  )
+}
+
+interface CaptionBoxProps {
+  title: string
+  detail: string
+  warn?: boolean
+  children?: React.ReactNode
+}
+
+function CaptionBox({ title, detail, warn = false, children }: CaptionBoxProps) {
+  return (
+    <div className="arrive order-first flex w-full min-w-0 items-center justify-between gap-4 rack:order-none rack:w-auto rack:flex-1 rack:justify-start rack:px-2">
+      <div className="min-w-0">
+        <p className={`cond truncate pb-0.5 text-2xl ${warn ? 'text-warn' : ''}`}>{title}</p>
+        <p className="truncate text-dim">{detail}</p>
+      </div>
+      {children}
+    </div>
+  )
+}
+
+/** The newest log entry, held long enough to be read. */
+function useHeldEvent(): MappingEvent | null {
+  const [event, setEvent] = useState(() => useStation.getState().events[0] ?? null)
+  useEffect(() => {
+    const timer = setInterval(() => setEvent(useStation.getState().events[0] ?? null), 2_500)
+    return () => clearInterval(timer)
+  }, [])
+  return event
+}
+
+function MasterVolume() {
+  const station = useStationController()
+  const volume = useStation((s) => s.masterVolume)
+  const text = `${Math.round(volume * 100)}%`
+  return (
+    <div className="flex w-28 shrink-0 items-center gap-3 md:ml-auto md:w-72 rack:w-56">
+      <span className="text-dim max-md:hidden">Volume</span>
+      <Fader label="Master volume" value={volume} valueText={text} onChange={(v) => station.setMasterVolume(v)} />
+      <span className="fig w-10 shrink-0 text-right max-md:hidden">{text}</span>
+    </div>
+  )
+}

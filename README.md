@@ -1,3 +1,5 @@
+![Crypto FM](public/crypto-fm-wave.gif)
+
 # Crypto FM
 
 A generative electronic music station played by the cryptocurrency market. Live trades in BTC, ETH, SOL, HYPE and DOGE steer a bassline, a lead, an arpeggiator, percussion and hi-hats in real time.
@@ -27,6 +29,13 @@ Open the printed address and press **Play** (or Space). Browsers only allow soun
 ### Deployment
 
 Every push to `main` runs lint, type check and unit tests, builds the app and publishes it to GitHub Pages (`.github/workflows/deploy-pages.yml`). In the repository settings, Pages must use "GitHub Actions" as its source.
+
+## Two views, one station
+
+- **Listen** is the radio: the wordmark, the visualizer, the genre dial, the five coins and the transport.
+- **Studio** (`#studio`) is the console: tempo, key, a mixer strip per instrument, sensitivities, the event log and the recordings.
+
+Switching between them changes only the presentation; the music keeps playing. In the visualizer every slab is a frequency band, and it lights up with the name of the coin when that coin plays a note at that pitch. While the station is stopped, the slabs show the traded volume of the last minutes. The needle of the genre dial stands at the current tempo.
 
 ## Market data
 
@@ -113,13 +122,13 @@ market/providers ─ trades ─► market/normalize ─ snapshot ─► music/ma
 | `src/recording/` | Takes, MIDI file writer, WAV encoder, Web MIDI output. |
 | `src/store/` | Application state (Zustand), data only. |
 | `src/app/` | `Station`, the controller that connects the modules. |
-| `src/ui/` | React components. They read the store and call `Station`. |
+| `src/ui/` | React components. They read the store and call `Station`. `ListenView` and `StudioView` share the header and the transport. |
 
 Decisions worth knowing:
 
 - **Two clocks.** Market snapshots arrive on their own 500 ms timer. The audio scheduler runs on Tone's transport and picks up the latest parameters at the next bar or beat, so network jitter cannot disturb the timing.
 - **The composer is pure.** Parameters, preset, key, seed and bar number go in, notes come out. This makes the music testable without audio, and it is why audio and MIDI always match.
-- **Colour has one meaning.** Green is market data coming in, violet is music going out, amber marks missing or simulated data.
+- **Colour has one meaning.** Off-white is sound, lime is live market data and whatever it triggers, amber is missing or simulated data, red is recording.
 
 ## Known limitations
 

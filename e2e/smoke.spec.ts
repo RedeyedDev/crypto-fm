@@ -55,7 +55,7 @@ const button = (page: Page, name: string | RegExp) => page.getByRole('button', {
 
 /** Current meter reading of a channel, 0..1. */
 const level = (page: Page, id: string) =>
-  page.getByTestId(`level-${id}`).evaluate((el) => Number(/scaleX\(([\d.]+)\)/.exec((el as HTMLElement).style.transform)?.[1]))
+  page.getByTestId(`level-${id}`).evaluate((el) => Number((el as HTMLElement).style.getPropertyValue('--level')))
 
 async function startSimulation(page: Page) {
   await page.getByRole('radio', { name: 'Simulation' }).click()
@@ -68,7 +68,7 @@ async function startSimulation(page: Page) {
 test('plays audible music from live data and stops', async ({ page }) => {
   const errors = collectErrors(page)
   await mockExchanges(page)
-  await page.goto('/')
+  await page.goto('/#studio')
   await expect(page).toHaveTitle('Crypto FM')
   await expect(page.getByRole('radio', { name: 'Live' })).toBeChecked()
   await expect(page.getByTestId('status-binance')).toHaveAttribute('data-state', 'open')
@@ -108,7 +108,7 @@ test('labels simulated data and returns to live', async ({ page }) => {
 
 test('mutes and solos channels', async ({ page }) => {
   await mockExchanges(page)
-  await page.goto('/')
+  await page.goto('/#studio')
   await startSimulation(page)
   await expect.poll(() => level(page, 'perc')).toBeGreaterThan(0.05)
   await button(page, 'Mute Percussion').click()
@@ -123,7 +123,7 @@ test('mutes and solos channels', async ({ page }) => {
 test('changes preset, key and tempo while playing', async ({ page }) => {
   const errors = collectErrors(page)
   await mockExchanges(page)
-  await page.goto('/')
+  await page.goto('/#studio')
   await startSimulation(page)
   const bpm = async () => Number(await page.getByTestId('bpm').textContent())
   for (const [name, min, max] of [
@@ -147,7 +147,7 @@ test('changes preset, key and tempo while playing', async ({ page }) => {
 
 test('records a take and exports audio and MIDI', async ({ page }) => {
   await mockExchanges(page)
-  await page.goto('/')
+  await page.goto('/#studio')
   await page.getByRole('radio', { name: 'Simulation' }).click()
   await button(page, 'Record').click()
   await expect(button(page, 'Finish recording')).toBeVisible()
@@ -170,7 +170,7 @@ test('records a take and exports audio and MIDI', async ({ page }) => {
 
 test('explains what changed the music', async ({ page }) => {
   await mockExchanges(page)
-  await page.goto('/')
+  await page.goto('/#studio')
   await page.getByRole('radio', { name: 'Simulation' }).click()
   const log = page.getByRole('region', { name: 'Event log' })
   await expect(log.getByRole('listitem').filter({ hasText: '→' }).first()).toBeVisible({ timeout: 15_000 })
@@ -179,10 +179,61 @@ test('explains what changed the music', async ({ page }) => {
   await expect(log.getByRole('button', { name: 'Show less' })).toHaveAttribute('aria-expanded', 'true')
 })
 
+test('keeps playing while the view changes', async ({ page }) => {
+  const errors = collectErrors(page)
+  await mockExchanges(page)
+  await page.goto('/')
+  await startSimulation(page)
+  await expect(page.getByRole('status')).toHaveText('Simulated')
+  await button(page, 'Studio').click()
+  await expect.poll(() => level(page, 'perc')).toBeGreaterThan(0.05)
+  const bar = async () => Number(/bar (\d+)/.exec((await page.getByText(/^BPM, bar/).textContent()) ?? '')?.[1])
+  await expect.poll(bar, { timeout: 10_000 }).toBeGreaterThan(2)
+  const before = await bar()
+  await button(page, 'Listen').click()
+  await expect(button(page, 'Stop')).toBeVisible()
+  await button(page, 'Studio').click()
+  // A restart would begin again at bar 1.
+  await expect.poll(bar).toBeGreaterThanOrEqual(before)
+  await page.goBack()
+  await expect(page.getByRole('group', { name: 'BTC plays Bassline' })).toBeVisible()
+  await expect(button(page, 'Stop')).toBeVisible()
+  expect(errors).toEqual([])
+})
+
+test('tunes the genre dial with the keyboard', async ({ page }) => {
+  await mockExchanges(page)
+  await page.goto('/')
+  await page.getByRole('radio', { name: 'Minimal Techno' }).focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(page.getByRole('radio', { name: 'Dark Techno' })).toBeChecked()
+  await expect(page.getByRole('radio', { name: 'Dark Techno' })).toBeFocused()
+  await expect.poll(async () => Number(await page.getByTestId('bpm').textContent())).toBeGreaterThanOrEqual(125)
+})
+
+test('holds the wordmark still when reduced motion is requested', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await mockExchanges(page)
+  await page.goto('/')
+  await startSimulation(page)
+  const wave = () => page.locator('h1 mask path').getAttribute('d')
+  const before = await wave()
+  await page.waitForTimeout(700)
+  expect(await wave()).toBe(before)
+})
+
 test('fits a phone screen', async ({ page }) => {
   await mockExchanges(page)
   await page.setViewportSize({ width: 390, height: 844 })
+  const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
   await page.goto('/')
-  await expect(button(page, 'Play')).toBeVisible()
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
+  await expect(button(page, 'Play')).toBeInViewport()
+  expect(await overflow()).toBeLessThanOrEqual(0)
+
+  await button(page, 'Studio').click()
+  await expect(button(page, 'Play')).toBeInViewport()
+  await expect(button(page, 'Mute Bassline')).toBeHidden()
+  await button(page, 'Bassline controls').click()
+  await expect(button(page, 'Mute Bassline')).toBeVisible()
+  expect(await overflow()).toBeLessThanOrEqual(0)
 })

@@ -1,27 +1,24 @@
 @import 'tailwindcss';
 @import '@fontsource-variable/archivo/wdth.css';
-@import '@fontsource-variable/martian-mono/wdth.css';
 
 /*
- * Colour carries one meaning throughout the interface:
- * acid green is market data coming in, violet is music going out.
+ * Colour carries one meaning throughout the interface: `text` is sound, `market`
+ * is data coming in. Simulated data turns `market` from acid lime to amber.
  */
 @theme {
   --color-*: initial;
-  --color-ink: #08090b;
-  --color-panel: #0d0f12;
-  --color-raised: #15181d;
-  --color-line: #262a31;
-  --color-text: #e8eaed;
-  --color-dim: #9096a1;
-  --color-acid: #b6ff1a;
-  --color-violet: #9d5cff;
-  --color-violet-soft: #bf9bff;
+  --color-ink: #090909;
+  --color-panel: #10100f;
+  --color-raised: #1b1b19;
+  --color-line: #2c2c29;
+  --color-text: #f6f5ee;
+  --color-dim: #9a9991;
+  --color-acid: #c4ff00;
   --color-warn: #ffb224;
-  --color-rec: #ff5a4d;
+  --color-rec: #ff4b3a;
+  --color-market: #c4ff00;
 
   --font-sans: 'Archivo Variable', system-ui, sans-serif;
-  --font-mono: 'Martian Mono Variable', ui-monospace, monospace;
 
   --breakpoint-rack: 72rem;
 }
@@ -30,18 +27,15 @@
   color-scheme: dark;
 }
 
+[data-mode='simulation'] {
+  --color-market: var(--color-warn);
+}
+
 body {
   @apply bg-ink text-text font-sans text-sm antialiased;
 }
 
 @layer base {
-  /* Martian Mono is wide by nature; the condensed cut keeps rows of figures compact. */
-  .font-mono,
-  code {
-    font-stretch: 78%;
-    font-variant-numeric: tabular-nums;
-  }
-
   button:not(:disabled),
   select {
     cursor: pointer;
@@ -53,47 +47,121 @@ body {
   }
 }
 
-@utility wide {
-  font-stretch: 122%;
+/* One family, two cuts: the condensed one speaks for the brand, the other one for data. */
+@utility cond {
+  font-stretch: 62%;
+  font-weight: 800;
+  line-height: 0.9;
+}
+
+@utility fig {
+  font-stretch: 88%;
+  font-variant-numeric: tabular-nums;
+}
+
+@utility no-scrollbar {
+  scrollbar-width: none;
 }
 
 /* Fader: a thin slot with a machined cap. --fill is set by the component. */
 .fader {
   --tone: var(--color-text);
+  --slot: linear-gradient(to right, var(--tone) var(--fill), var(--color-line) var(--fill));
+  --cap: linear-gradient(to right, var(--color-text) 0 5px, var(--color-ink) 5px 7px, var(--color-text) 7px);
   appearance: none;
   width: 100%;
-  height: 24px;
+  height: 28px;
   background: transparent;
   cursor: pointer;
 
   &::-webkit-slider-runnable-track {
     height: 4px;
-    background: linear-gradient(to right, var(--tone) var(--fill), var(--color-line) var(--fill));
+    background: var(--slot);
   }
   &::-moz-range-track {
     height: 4px;
-    background: linear-gradient(to right, var(--tone) var(--fill), var(--color-line) var(--fill));
+    background: var(--slot);
   }
   &::-webkit-slider-thumb {
     appearance: none;
-    width: 10px;
-    height: 20px;
-    margin-top: -8px;
+    width: 12px;
+    height: 22px;
+    margin-top: -9px;
     border: 0;
-    border-radius: 2px;
-    background: linear-gradient(to right, #cfd3da 0 4px, #08090b 4px 6px, #cfd3da 6px);
+    border-radius: 0;
+    background: var(--cap);
   }
   &::-moz-range-thumb {
-    width: 10px;
-    height: 20px;
+    width: 12px;
+    height: 22px;
     border: 0;
-    border-radius: 2px;
-    background: linear-gradient(to right, #cfd3da 0 4px, #08090b 4px 6px, #cfd3da 6px);
+    border-radius: 0;
+    background: var(--cap);
   }
+}
+
+/* Console faders stand upright wherever the channels sit side by side. */
+@media (min-width: 48rem) {
+  .fader-upright {
+    --slot: linear-gradient(to top, var(--tone) var(--fill), var(--color-line) var(--fill));
+    --cap: linear-gradient(to bottom, var(--color-text) 0 7px, var(--color-ink) 7px 9px, var(--color-text) 9px);
+    writing-mode: vertical-lr;
+    direction: rtl;
+    width: 36px;
+    height: 100%;
+
+    &::-webkit-slider-runnable-track {
+      width: 4px;
+      height: 100%;
+    }
+    &::-moz-range-track {
+      width: 4px;
+      height: 100%;
+    }
+    &::-webkit-slider-thumb {
+      width: 34px;
+      height: 16px;
+      margin-top: 0;
+      margin-left: -15px;
+    }
+    &::-moz-range-thumb {
+      width: 34px;
+      height: 16px;
+    }
+  }
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.arrive {
+  animation: arrive 0.25s ease-out;
+}
+
+@keyframes blink {
+  50% {
+    opacity: 0.25;
+  }
+}
+.blink {
+  animation: blink 0.5s steps(1) infinite;
+}
+
+/* The wordmark travels between the hero and the header when the mode changes. */
+::view-transition-group(wordmark) {
+  animation-duration: 0.35s;
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 0.18s;
 }
 
 @media (prefers-reduced-motion: reduce) {
   * {
     transition-duration: 0s !important;
+    animation: none !important;
   }
 }

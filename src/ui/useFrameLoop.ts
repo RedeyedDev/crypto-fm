@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import type { RefObject } from 'react'
 
-const reducedMotion = (): boolean =>
+export const prefersReducedMotion = (): boolean =>
   typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 /** Calls `onFrame` on every animation frame, or four times a second when reduced motion is requested. */
@@ -11,7 +11,7 @@ export function useFrameLoop(onFrame: () => void): void {
     latest.current = onFrame
   })
   useEffect(() => {
-    if (reducedMotion()) {
+    if (prefersReducedMotion()) {
       const timer = setInterval(() => latest.current(), 250)
       return () => clearInterval(timer)
     }

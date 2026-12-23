@@ -64,15 +64,15 @@ function Route({ id, input, value, norm, signed = false, output, children }: Rou
   return (
     <div className="border-line px-4 py-4 not-first:border-t md:not-first:border-t-0 md:not-first:border-l rack:px-6">
       <div className="mb-2 flex items-baseline justify-between gap-3">
-        <span className="text-xs text-dim">{input}</span>
-        <span className="font-mono text-xs">{value}</span>
+        <span className="text-dim">{input}</span>
+        <span className="fig">{value}</span>
       </div>
       <InputBar value={norm} signed={signed} />
       <div className="mt-2">
         <SensitivityControl id={id} />
       </div>
-      <div className="mt-2 font-semibold">{output}</div>
-      <div className="text-xs text-dim">{children}</div>
+      <h2 className="cond mt-3 text-3xl">{output}</h2>
+      <p className="fig mt-1 text-dim">{children}</p>
     </div>
   )
 }
