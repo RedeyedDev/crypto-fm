@@ -507,6 +507,7 @@ describe('music under the Mood Engine', () => {
   })
 
   it('lets nothing rub against the chord', () => {
+    const wrong: string[] = []
     for (const preset of PRESETS) {
       for (const state of MARKET_STATES) {
         for (const pattern of journey(preset, EVERYTHING, state, 5)) {
@@ -514,12 +515,12 @@ describe('music under the Mood Engine', () => {
           const triad = [0, 2, 4].map((step) => pitch(step) % 12)
           for (const { drum, midi, instrument } of pattern.events) {
             if (drum || triad.includes(midi % 12)) continue
-            const rubs = triad.some((tone) => (midi - tone + 120) % 12 === 1)
-            expect(rubs, `${preset.id} ${instrument} bar ${pattern.bar}`).toBe(false)
+            if (triad.some((tone) => (midi - tone + 120) % 12 === 1)) wrong.push(`${preset.id} ${instrument} bar ${pattern.bar}: ${midi}`)
           }
         }
       }
     }
+    expect(wrong).toEqual([])
   })
 
   it('keeps the bass on root, fifth and octave, so the chords are heard', () => {
@@ -558,24 +559,27 @@ describe('vibes', () => {
   const line = (patterns: BarPattern[], id: InstrumentId) => patterns.map((pattern) => notesOf([pattern], id).map((e) => [e.step, e.midi]))
 
   it('keeps every vibe in the scale of its bar and in range, whatever the market does', () => {
+    // One assertion for all notes: hundreds of thousands of them would take seconds.
+    const wrong: string[] = []
+    let notes = 0
     for (const preset of PRESETS) {
       for (const vibe of VIBE_IDS) {
         for (const state of MARKET_STATES) {
           for (const pattern of journey(preset, EVERYTHING, { ...state, mood: inVibe(vibe, { energyLevel: 4, surge: 1 }) }, 3)) {
-            for (const event of pattern.events) {
-              if (event.drum) continue
-              const where = `${preset.id} ${vibe} ${event.instrument} bar ${pattern.bar}`
-              expect(isInScale(event.midi, pattern.tonality), where).toBe(true)
-              expect(event.midi, where).toBeGreaterThanOrEqual(24)
-              expect(event.midi, where).toBeLessThanOrEqual(event.instrument === 'bass' ? 55 : 100)
-              expect(event.step).toBeLessThan(STEPS_PER_BAR)
-              expect(event.length).toBeGreaterThan(0)
-              expect(event.velocity).toBeLessThanOrEqual(1)
+            for (const { drum, instrument, midi, step, length, velocity } of pattern.events) {
+              if (drum) continue
+              notes++
+              const inRange = midi >= 24 && midi <= (instrument === 'bass' ? 55 : 100)
+              const wellFormed = step >= 0 && step < STEPS_PER_BAR && length > 0 && velocity > 0 && velocity <= 1
+              if (isInScale(midi, pattern.tonality) && inRange && wellFormed) continue
+              wrong.push(`${preset.id} ${vibe} ${instrument} bar ${pattern.bar}: ${JSON.stringify({ midi, step, length, velocity })}`)
             }
           }
         }
       }
     }
+    expect(wrong).toEqual([])
+    expect(notes).toBeGreaterThan(10_000)
   })
 
   it('changes chords, melody and bass, but never the drums', () => {
