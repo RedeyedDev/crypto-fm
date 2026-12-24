@@ -39,7 +39,7 @@ const SOVARIOUS: Sponsor = {
   name: 'SoVarious',
   url: 'https://sovarious.com/',
   line: 'Software, in all its forms. Excellence, in every one.',
-  banner: 'sponsors/sovarious.webp',
+  banner: 'sponsors/sovarious-banner-1200x628.jpg',
 }
 
 /** Current sponsors. Slots without one take up no space. */
