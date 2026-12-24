@@ -29,4 +29,4 @@ README "Architecture" has the overall picture and the meaning of the colours.
 - A push to `main` publishes the site. The workflow runs lint, type check, unit tests and build, but not Playwright.
 - `src/music/` stays free of audio, clocks and `Math.random`. `src/market/` knows nothing about music.
 - Code, comments and documentation are in English.
-- If a change makes `docs/audio-engine.md` or the README wrong, correct it in the same change.
+- Keep the README and `docs/audio-engine.md` true. If a change makes them wrong, correct them in the same change. If you find something outdated that you did not cause, correct it too instead of only reporting it.

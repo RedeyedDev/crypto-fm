@@ -10,7 +10,7 @@ The music is composed by deterministic rules, not by an AI model. The same marke
 
 ## Setup
 
-Requires Node 22 or newer. There is no backend, API key or account.
+Requires Node 22.22.2, 24.15 or 26, or a later release of one of these lines. There is no backend, API key or account.
 
 ```sh
 npm install
@@ -91,11 +91,11 @@ Trades pass through these steps before they can influence anything:
 | SOL volatility | Arpeggiator | Volatility sets the note rate, price change the direction, volume the octave span |
 | HYPE trading activity | Percussion | Activity sets the intensity and backbeat, buying adds syncopated kicks, volatility adds phrase-end fills |
 | DOGE trade frequency | Hi-hats | Frequency selects the pattern, volume opens the hats and strengthens accents, imbalance moves the accent |
-| Total volume | Rhythmic density | Share of the optional notes that play, in every part, and how often chords appear |
-| Market volatility | Filter and tempo | Filter cutoff and sweep depth, tempo within the range of the preset. With the Mood Engine on, mood shares the filter and energy sets the tempo |
-| Buy/sell imbalance | Stereo and tension | Buyers pull the field right, sellers left; the size selects tenser chords and wider leaps |
+| Total volume | Rhythmic density | Share of the optional notes that play in bassline, arpeggio, percussion and hi-hats, but not in the lead. In Minimal Techno also how often the chord stabs appear. With the Mood Engine on, energy has the larger share |
+| Market volatility | Filter and tempo | Filter cutoff and sweep depth, tempo within the range of the preset. With the Mood Engine on, mood shares the filter, and energy sets the tempo and the sweep |
+| Buy/sell imbalance | Stereo and tension | Buyers pull the field right, sellers left; the size adds notes to the chords. With the Mood Engine off, it also selects tenser progressions and wider leaps |
 
-Each route has a sensitivity control. ×0 disconnects it from the market, ×1 is the design of the preset, ×2 doubles it. The event log lists every change with the metric that caused it.
+Each route has a sensitivity control. ×0 cuts off this input, ×1 is the design of the preset, ×2 doubles it. Mood and energy have controls of their own. The event log lists every change with the metric that caused it.
 
 ## Market mood
 
@@ -147,12 +147,12 @@ A score exactly on a boundary belongs to the state nearer to Neutral. To change 
 | State | Harmony | Melody | Sound |
 |---|---|---|---|
 | Despair | Darkest mode, minor ninths | Low, narrow, short notes with hard accents | Dull, resonant at high energy, closed hi-hats |
-| Melancholy | Minor sevenths | Long, falling phrases | Soft and distant, closed hi-hats |
-| Neutral | Stacked fourths, neither major nor minor | One motif, repeated for a whole section | As the preset |
+| Melancholy | Minor sevenths | Long, falling phrases | Soft and muffled, closed hi-hats |
+| Neutral | Stacked fourths, neither major nor minor | One motif, repeated for a whole section | Close to the preset |
 | Optimism | Brighter mode, added ninths | Rising phrases, more fifths in the bass | Opening treble and reverb |
 | Euphoria | Brightest mode, major sevenths and ninths | High, wide leaps | Bright and open |
 
-Energy sets tempo, rhythmic density, how busy percussion, hi-hats and arpeggio are, how often fills come, accents, the filter sweep and how close the reverb sounds.
+Energy sets the tempo, the filter sweep and how close the reverb sounds. It has a share in the rhythmic density and in how busy every instrument is, the largest in percussion, hi-hats and arpeggio. More energy also brings more fills and stronger hi-hat accents.
 
 Every genre has its own modes, chord progressions and strength of expression (`mood` in `src/music/presets/`). Drums, bass rhythms, sounds and tempo range stay those of the genre:
 
@@ -185,7 +185,7 @@ Studio has the sensitivities for mood and energy (×0 to ×2). Everything else i
 ### Musical rules
 
 - Music is written in 4-bar phrases. Pattern choices change at phrase boundaries; density and velocity follow from bar to bar.
-- Every pitch is built from degrees of the selected scale. Melody notes on strong beats and at phrase ends land on chord tones.
+- Every pitch is built from degrees of the scale in use, chosen by the mood or by hand. Melody notes on strong beats and at phrase ends land on chord tones.
 - Optional notes have fixed thresholds. A busier market adds notes in a stable order instead of reshuffling the pattern.
 - Random choices come from a seeded generator. The seed is derived from the prices at the moment Play is pressed.
 - A pattern choice is held for at least 6 s, with hysteresis at the boundaries.
@@ -206,7 +206,7 @@ Studio has the sensitivities for mood and energy (×0 to ×2). Everything else i
 | Dark Techno | 125–138 | D phrygian |
 | Cyberpunk | 90–115 | F♯ minor |
 
-A preset is a data file in `src/music/presets/` with its own patterns, harmony, sounds, effects and sensitivities. Loading one also loads its key and sensitivities. While music plays, the change happens on the next bar line.
+A preset is a data file in `src/music/presets/` with its own patterns, harmony, sounds, effects and sensitivities. Loading one also loads its key and sensitivities. While **Follow mood** is on, only the tonic of that key counts, because the mood chooses the scale. While music plays, the change happens on the next bar line.
 
 ## Sponsors
 
@@ -264,6 +264,8 @@ market/providers ─ trades, books ─► market/normalize ─ snapshot ─► m
 | `server/` | The listener counter. The only part that runs on a server, and optional. |
 | `src/ui/` | React components. They read the store and call `Station`. `ListenView` and `StudioView` share the header and the transport. |
 
+To change how the station sounds, start with [docs/audio-engine.md](docs/audio-engine.md): it leads from each kind of change to its file, function and tests.
+
 Decisions worth knowing:
 
 - **Two clocks.** Market snapshots arrive on their own 500 ms timer. The audio scheduler runs on Tone's transport and picks up the latest parameters at the next bar or beat, so network jitter cannot disturb the timing.
@@ -283,4 +285,4 @@ Decisions worth knowing:
 - Hyperliquid was measured at one book update every 18 seconds or so, although its documentation suggests a faster feed. The book of HYPE is therefore accepted for 45 seconds, the others for 10.
 - What counts as normal energy was measured in December 2026. It adapts, but only partly and slowly, so a lasting change in trading activity calls for new values in `config.ts`.
 - "Aggressive" buying and selling only covers these two venues, not the whole market.
-- Tests run in Chromium. Web MIDI output has not been tested with a physical device.
+- The end-to-end tests run in Chromium only. Web MIDI output has not been tested with a physical device.
