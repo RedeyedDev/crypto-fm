@@ -1,14 +1,26 @@
 import { ambient } from './ambient'
 import { cyberpunk } from './cyberpunk'
+import { dancefloorDnb } from './dancefloorDnb'
 import { darkTechno } from './darkTechno'
 import { deepHouse } from './deepHouse'
+import { liquidDnb } from './liquidDnb'
 import { minimalTechno } from './minimalTechno'
+import { neurofunk } from './neurofunk'
 import type { PresetDefinition, PresetId } from './types'
 
 export type { PresetDefinition, PresetId } from './types'
 
-/** Presets in the order they appear in the selector. */
-export const PRESETS: readonly PresetDefinition[] = [minimalTechno, deepHouse, ambient, darkTechno, cyberpunk]
+/** All genres. The dial in the interface sorts them by tempo. */
+export const PRESETS: readonly PresetDefinition[] = [
+  minimalTechno,
+  deepHouse,
+  ambient,
+  darkTechno,
+  cyberpunk,
+  dancefloorDnb,
+  neurofunk,
+  liquidDnb,
+]
 
 export const DEFAULT_PRESET_ID: PresetId = 'minimalTechno'
 

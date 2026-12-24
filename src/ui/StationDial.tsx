@@ -11,7 +11,7 @@ import { useStationController } from './stationContext'
 import { useSponsorTurn } from './useSponsorTurn'
 
 /** From slow to fast, so the dial reads like a tuning scale in BPM. */
-const DIAL = [...PRESETS].sort((a, b) => a.bpmRange[0] - b.bpmRange[0])
+const DIAL = [...PRESETS].sort((a, b) => a.bpmRange[0] - b.bpmRange[0] || a.bpmRange[1] - b.bpmRange[1])
 
 /**
  * Genres as stations on a radio dial. The scale is tempo: every tick is one BPM,
@@ -45,7 +45,7 @@ export function StationDial() {
         role="radiogroup"
         aria-label="Genre"
         onKeyDown={handleRadioKeys}
-        className="relative grid min-w-3xl grid-cols-5 md:min-w-0"
+        className="relative grid min-w-[77rem] grid-cols-8 lg:min-w-0"
       >
         {DIAL.map((preset) => (
           <StationStop
@@ -99,8 +99,8 @@ function StationStop({ preset, active, tuning, onSelect }: StopProps) {
             <span key={tick} className={`w-px ${active ? 'bg-text' : 'bg-line'} ${tick % 5 === 0 ? 'h-5' : 'h-2.5'}`} />
           ))}
         </span>
-        <span className="cond pr-2 pl-(--inset,0.75rem) text-2xl whitespace-nowrap lg:text-[1.75rem]">{preset.name}</span>
-        <span className="fig mt-1 pr-2 pl-(--inset,0.75rem) text-xs text-dim">{tuning ? 'Tuning in on the next bar' : `${min}–${max} BPM`}</span>
+        <span className="cond pr-2 pl-(--inset,0.75rem) text-2xl whitespace-nowrap lg:max-xl:text-xl 2xl:text-[1.75rem]">{preset.name}</span>
+        <span className="fig mt-1 pr-2 pl-(--inset,0.75rem) text-xs text-dim">{tuning ? 'On the next bar' : `${min}–${max} BPM`}</span>
       </button>
       {sponsor && <StationSponsor sponsor={sponsor} hold={hold} />}
     </div>

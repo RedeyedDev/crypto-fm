@@ -2,9 +2,10 @@ import { useStation } from '../store/station'
 import { STEPS_PER_BAR } from '../music/types'
 import type { DrumSound, InstrumentId, NoteEvent } from '../music/types'
 
-const DRUM_ROWS: Partial<Record<InstrumentId, readonly DrumSound[]>> = {
-  perc: ['clap', 'percA', 'percB', 'kick'],
-  hats: ['hatOpen', 'hatClosed'],
+/** Drums that never play in the same genre share a row. */
+const DRUM_ROWS: Partial<Record<InstrumentId, readonly (readonly DrumSound[])[]>> = {
+  perc: [['clap', 'snare'], ['percA'], ['percB'], ['kick']],
+  hats: [['hatOpen'], ['hatClosed']],
 }
 
 /** The bar being played: drums as one row per sound, pitched parts as a small piano roll. */
@@ -26,7 +27,7 @@ export function PatternLane({ id, className }: { id: InstrumentId; className?: s
   // Centre parts that move within a few semitones.
   const low = lowest - Math.floor((span - range) / 2)
   const rowCount = rows ? rows.length : span + 1
-  const rowOf = (n: NoteEvent) => (rows && n.drum ? rows.indexOf(n.drum) : rowCount - 1 - (n.midi - low))
+  const rowOf = (n: NoteEvent) => (rows ? rows.findIndex((row) => row.includes(n.drum!)) : rowCount - 1 - (n.midi - low))
   const rowHeight = 40 / rowCount
   const noteHeight = Math.max(3, rowHeight - 1)
 

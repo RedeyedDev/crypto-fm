@@ -8,7 +8,15 @@ import type { Sensitivity } from '../types'
  * engine reads `sound`; neither depends on the other.
  */
 
-export type PresetId = 'minimalTechno' | 'deepHouse' | 'ambient' | 'darkTechno' | 'cyberpunk'
+export type PresetId =
+  | 'minimalTechno'
+  | 'deepHouse'
+  | 'ambient'
+  | 'darkTechno'
+  | 'cyberpunk'
+  | 'dancefloorDnb'
+  | 'neurofunk'
+  | 'liquidDnb'
 
 /** A 16-step grid of velocities (0 = rest). */
 export type StepGrid = readonly number[]
@@ -18,9 +26,13 @@ export interface DrumPatternSpec {
   kick: StepGrid
   /** Extra syncopated kicks; higher weights unlock at lower percussion energy. */
   kickGhost: StepGrid
-  /** Backbeat (clap or snare) and the percussion level from which it plays. */
+  /** Backbeat and the percussion level from which it plays. */
   clap: StepGrid
   clapFromLevel: number
+  /** The drum that plays the backbeat and the rolls. Without it a clap. */
+  backbeat?: 'snare'
+  /** Quiet backbeat drums in between; like `kickGhost`, higher weights unlock at lower percussion energy. */
+  snareGhost?: StepGrid
   /** Euclidean pulse count of the auxiliary percussion, from low to high energy. */
   percPulses: readonly [number, number]
   /** What happens in the last bar of each 4-bar phrase. */
@@ -112,6 +124,17 @@ export interface SynthVoiceSpec {
   filter: { frequency: number; Q: number; envOctaves: number; envDecay: number }
   /** Replaces the subtractive voice with a two-operator FM voice (bells, metal). */
   fm?: { harmonicity: number; modulationIndex: number }
+  /**
+   * Adds a pure sine at the pitch of the note, at this level in dB relative to the voice, and
+   * leaves the lows to it. Filter and drive don't reach it, so detuned voices keep an even
+   * low end. Only for polyphony 1.
+   */
+  sub?: number
+  /**
+   * Opens the filter by `octaves` and closes it again, in time with the track. `cycles` are the
+   * lengths of these movements in sixteenths and fill one bar. Only for polyphony 1 without `fm`.
+   */
+  wobble?: { cycles: readonly number[]; octaves: number }
   /** Glide time in seconds between overlapping notes. */
   portamento?: number
   /** Voices available for chords; 1 = monophonic. */
@@ -129,9 +152,23 @@ export type PercVoiceSpec =
   | { kind: 'membrane'; frequency: number; pitchDecay: number; octaves: number; decay: number; volume: number }
   | { kind: 'noise'; frequency: number; decay: number; volume: number }
 
+/** A tuned body under a burst of noise. A clap is noise only. */
+export interface SnareSpec {
+  /** Pitch of the body and how long it rings. */
+  frequency: number
+  bodyDecay: number
+  /** The rattle of the wires: where it starts, how long it lasts and its level against the body, in dB. */
+  noise: { frequency: number; decay: number; volume: number }
+  /** Waveshaper drive, 0..1. */
+  distortion?: number
+  volume: number
+}
+
 export interface DrumKitSpec {
   kick: { frequency: number; pitchDecay: number; octaves: number; decay: number; volume: number; distortion?: number }
-  clap: { frequency: number; decay: number; volume: number }
+  /** The drum of the backbeat: a genre has the one that its `DrumPatternSpec.backbeat` names. */
+  clap?: { frequency: number; decay: number; volume: number }
+  snare?: SnareSpec
   percA: PercVoiceSpec
   percB: PercVoiceSpec
   hatClosed: { frequency: number; decay: number; volume: number }
@@ -174,6 +211,8 @@ export interface PresetDefinition {
   sensitivity: Sensitivity
   /** Chord root degrees for a 4-bar phrase, ordered from relaxed to tense. */
   progressions: readonly (readonly number[])[]
+  /** Sevenths and ninths in every chord, however calm the market is. Tension adds its own on top. */
+  richness?: number
   /** How the genre expresses the emotional states of the market. */
   mood: MoodProfile
   drums: DrumPatternSpec

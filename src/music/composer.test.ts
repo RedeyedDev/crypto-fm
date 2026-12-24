@@ -13,6 +13,7 @@ import { VIBE_IDS } from './mood/vibes'
 import type { VibeId } from './mood/vibes'
 import { PRESETS, getPreset } from './presets'
 import type { PresetDefinition } from './presets'
+import { clampBpm } from './safety'
 import { SCALE_IDS, degreeToMidi, isInScale } from './theory'
 import type { Tonality } from './theory'
 import { DRUM_MIDI, INSTRUMENTS, LEVELS, MAPPINGS, STEPS_PER_BAR, TENSION_LEVELS } from './types'
@@ -46,15 +47,20 @@ const MARKET_STATES: ParamsOverride[] = [
 ]
 
 describe('preset definitions', () => {
-  it('provides five distinct presets with the specified tempo ranges', () => {
+  it('provides distinct presets with the specified tempo ranges', () => {
     expect(PRESETS.map((p) => [p.name, ...p.bpmRange])).toEqual([
       ['Minimal Techno', 120, 128],
       ['Deep House', 115, 124],
       ['Ambient', 60, 85],
       ['Dark Techno', 125, 138],
       ['Cyberpunk', 90, 115],
+      ['Dancefloor DnB', 172, 176],
+      ['Neurofunk', 172, 178],
+      ['Liquid DnB', 170, 175],
     ])
-    expect(new Set(PRESETS.map((p) => p.id)).size).toBe(5)
+    expect(new Set(PRESETS.map((p) => p.id)).size).toBe(PRESETS.length)
+    // The absolute limits must not cut off a genre.
+    for (const { bpmRange } of PRESETS) expect(bpmRange.map((bpm) => clampBpm(bpm, bpmRange))).toEqual(bpmRange)
   })
 
   it.each(PRESETS)('$name has complete, well-formed pattern data', (preset) => {
@@ -84,18 +90,41 @@ describe('preset definitions', () => {
 
   it('gives every preset its own patterns, sounds, effects and sensitivity', () => {
     const unique = (pick: (p: PresetDefinition) => unknown) => new Set(PRESETS.map((p) => JSON.stringify(pick(p)))).size
-    expect(unique((p) => p.drums)).toBe(5)
-    expect(unique((p) => p.hats)).toBe(5)
-    expect(unique((p) => p.bass)).toBe(5)
-    expect(unique((p) => p.sound.bass)).toBe(5)
-    expect(unique((p) => p.sound.drums)).toBe(5)
-    expect(unique((p) => p.sound.fx)).toBe(5)
-    expect(unique((p) => p.sensitivity)).toBe(5)
+    const all = PRESETS.length
+    expect(unique((p) => p.drums)).toBe(all)
+    expect(unique((p) => p.hats)).toBe(all)
+    expect(unique((p) => p.bass)).toBe(all)
+    expect(unique((p) => p.sound.bass)).toBe(all)
+    expect(unique((p) => p.sound.drums)).toBe(all)
+    expect(unique((p) => p.sound.fx)).toBe(all)
+    expect(unique((p) => p.sensitivity)).toBe(all)
+  })
+
+  it('has a sound for every drum it plays', () => {
+    for (const preset of PRESETS) {
+      const played = new Set(MARKET_STATES.flatMap((state) => render(context(preset, state), 16)).flatMap((p) => p.events.flatMap((e) => e.drum ?? [])))
+      expect([...played].filter((drum) => !preset.sound.drums[drum]), preset.id).toEqual([])
+      expect(played.has(preset.drums.backbeat ?? 'clap')).toBe(true)
+    }
+  })
+
+  it('uses a sub and a wobble only where the audio engine can play them', () => {
+    for (const { id, sound } of PRESETS) {
+      for (const voice of [sound.bass, sound.lead, sound.arp, sound.atmos]) {
+        if (voice.sub !== undefined || voice.wobble) expect(voice.polyphony, id).toBe(1)
+        if (!voice.wobble) continue
+        expect(voice.fm, id).toBeUndefined()
+        expect(voice.wobble.cycles.reduce((a, b) => a + b, 0), id).toBe(STEPS_PER_BAR)
+      }
+    }
   })
 })
 
 describe('harmonic compatibility', () => {
+  // These tests collect what is wrong and assert once: an assertion per note would take seconds.
   it('keeps every pitched note inside the selected scale, for all presets, scales and market states', () => {
+    const wrong: string[] = []
+    let notes = 0
     for (const preset of PRESETS) {
       for (const scale of SCALE_IDS) {
         for (const root of [0, 6, 11]) {
@@ -104,33 +133,36 @@ describe('harmonic compatibility', () => {
             for (const pattern of render(context(preset, state, tonality, 10 + i), 4)) {
               for (const event of pattern.events) {
                 if (event.drum) continue
-                expect(isInScale(event.midi, tonality), `${preset.id} ${scale} ${event.instrument} ${event.midi}`).toBe(true)
+                notes++
+                if (!isInScale(event.midi, tonality)) wrong.push(`${preset.id} ${scale} ${event.instrument} ${event.midi}`)
               }
             }
           })
         }
       }
     }
+    expect(wrong).toEqual([])
+    expect(notes).toBeGreaterThan(10_000)
   })
 
   it('emits well-formed events within safe ranges', () => {
+    const wrong: string[] = []
+    let notes = 0
     for (const preset of PRESETS) {
       for (const state of MARKET_STATES) {
         for (const pattern of render(context(preset, state), 16)) {
           for (const event of pattern.events) {
-            expect(Number.isInteger(event.step)).toBe(true)
-            expect(event.step).toBeGreaterThanOrEqual(0)
-            expect(event.step).toBeLessThan(STEPS_PER_BAR)
-            expect(event.velocity).toBeGreaterThan(0)
-            expect(event.velocity).toBeLessThanOrEqual(1)
-            expect(event.length).toBeGreaterThan(0)
-            expect(event.midi).toBeGreaterThanOrEqual(24)
-            expect(event.midi).toBeLessThanOrEqual(108)
-            if (event.drum) expect(event.midi).toBe(DRUM_MIDI[event.drum])
+            const { step, velocity, length, midi, drum } = event
+            notes++
+            const inTime = Number.isInteger(step) && step >= 0 && step < STEPS_PER_BAR && length > 0
+            const inRange = velocity > 0 && velocity <= 1 && midi >= 24 && midi <= 108
+            if (!inTime || !inRange || (drum && midi !== DRUM_MIDI[drum])) wrong.push(`${preset.id} ${JSON.stringify(event)}`)
           }
         }
       }
     }
+    expect(wrong).toEqual([])
+    expect(notes).toBeGreaterThan(10_000)
   })
 
   it('keeps the bass in a low but audible register in every key', () => {
@@ -372,13 +404,16 @@ const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.le
 
 describe('music under the Mood Engine', () => {
   it('leaves every preset exactly as it was while the engine is off', () => {
-    // Fingerprints of 64 bars per preset, taken before the Mood Engine existed.
+    // Fingerprints of 64 bars per preset. Those of the first five were taken before the Mood Engine existed.
     const original = {
       minimalTechno: 1151179440,
       deepHouse: 2682646210,
       ambient: 3743711135,
       darkTechno: 1125837204,
       cyberpunk: 3820070788,
+      dancefloorDnb: 3171300890,
+      neurofunk: 2866552874,
+      liquidDnb: 2881793938,
     }
     const now = PRESETS.map((preset) => {
       const sequencer = new Sequencer({ preset, tonality: preset.tonality, seed: 7, params: makeParams() })
@@ -401,6 +436,8 @@ describe('music under the Mood Engine', () => {
   })
 
   it('keeps every sounding note inside the mode of its bar, also across changes', () => {
+    const wrong: string[] = []
+    let notes = 0
     for (const preset of PRESETS) {
       for (const state of MARKET_STATES) {
         for (const surge of [0, 1] as const) {
@@ -408,19 +445,20 @@ describe('music under the Mood Engine', () => {
           bars.forEach((pattern, i) => {
             for (const event of pattern.events) {
               if (event.drum) continue
-              expect(event.velocity).toBeGreaterThan(0)
-              expect(event.velocity).toBeLessThanOrEqual(1)
-              expect(event.midi).toBeGreaterThanOrEqual(24)
-              expect(event.midi).toBeLessThanOrEqual(100)
-              const lastBar = Math.floor((event.step + event.length - 0.001) / STEPS_PER_BAR)
+              const { instrument, midi, velocity, step, length } = event
+              notes++
+              if (velocity <= 0 || velocity > 1 || midi < 24 || midi > 100) wrong.push(`${preset.id} ${JSON.stringify(event)}`)
+              const lastBar = Math.floor((step + length - 0.001) / STEPS_PER_BAR)
               for (let b = 0; b <= lastBar && bars[i + b]; b++) {
-                expect(isInScale(event.midi, bars[i + b].tonality), `${preset.id} ${event.instrument} bar ${i}+${b}`).toBe(true)
+                if (!isInScale(midi, bars[i + b].tonality)) wrong.push(`${preset.id} ${instrument} bar ${i}+${b}: ${midi}`)
               }
             }
           })
         }
       }
     }
+    expect(wrong).toEqual([])
+    expect(notes).toBeGreaterThan(10_000)
   })
 
   it('changes harmony and melody with the mood, not only the sound', () => {
@@ -646,5 +684,70 @@ describe('vibes', () => {
         }
       }
     }
+  })
+})
+
+describe('drum & bass', () => {
+  const DNB = (['dancefloorDnb', 'neurofunk', 'liquidDnb'] as const).map(getPreset)
+  const drumsOf = (bar: BarPattern, sound: string) => bar.events.filter((e) => e.drum === sound)
+
+  it('keeps the broken beat in every bar, whatever the market and the fills do', () => {
+    for (const preset of DNB) {
+      for (const state of MARKET_STATES) {
+        for (const bars of [render(context(preset, state), 16), journey(preset, EVERYTHING, state)]) {
+          for (const bar of bars) {
+            const name = `${preset.id} bar ${bar.bar}`
+            const kicks = drumsOf(bar, 'kick').map((e) => e.step)
+            expect(kicks, name).toEqual(expect.arrayContaining([0, 10]))
+            // Extra kicks come and go, but the beat never turns into four on the floor.
+            for (const step of [4, 8, 12]) expect(kicks, name).not.toContain(step)
+            const loud = drumsOf(bar, 'snare').filter((e) => e.step === 4 || e.step === 12)
+            expect(loud.map((e) => e.step), name).toEqual([4, 12])
+            for (const { velocity } of loud) expect(velocity, name).toBeGreaterThan(0.65)
+          }
+        }
+      }
+    }
+  })
+
+  it('adds quiet snares between the loud ones as energy rises', () => {
+    for (const preset of DNB) {
+      const quiet = (energy: number) => {
+        const bars = render(context(preset, { density: 0.5, drives: { perc: { level: 2, energy, colorLevel: 0 } } }), 4)
+        return bars.flatMap((bar) => drumsOf(bar, 'snare')).filter((e) => e.step !== 4 && e.step !== 12)
+      }
+      expect(quiet(1).length, preset.id).toBeGreaterThan(quiet(0).length)
+      for (const { velocity } of quiet(1)) expect(velocity).toBeLessThan(0.4)
+    }
+  })
+
+  it('moves bass, lead and arpeggio at half the speed of the drums', () => {
+    for (const preset of DNB) {
+      for (const state of MARKET_STATES) {
+        for (const bar of [...render(context(preset, state), 8), ...journey(preset, EVERYTHING, state)]) {
+          const between = bar.events.filter((e) => ['bass', 'lead', 'arp'].includes(e.instrument) && e.step % 2 === 1)
+          expect(between, `${preset.id} bar ${bar.bar}`).toEqual([])
+        }
+      }
+    }
+  })
+
+  it('gives every chord of a simple loop two bars', () => {
+    for (const { id, mood } of DNB) {
+      for (const emotion of EMOTIONS) {
+        const [a, b, c, d] = mood.progressions[emotion][0]
+        expect([a === b, c === d], `${id} ${emotion}`).toEqual([true, true])
+      }
+    }
+  })
+
+  it('plays sevenths and ninths in Liquid even when the market is calm', () => {
+    const chords = (id: PresetDefinition['id'], params: ParamsOverride) =>
+      render(context(getPreset(id), { tensionLevel: 0, ...params }), 1)[0].events.filter((e) => e.instrument === 'atmos').length
+    for (const emotion of EMOTIONS) {
+      expect(chords('liquidDnb', { mood: makeMood({ emotion }) }), emotion).toBeGreaterThanOrEqual(4)
+      expect(chords('dancefloorDnb', { mood: makeMood({ emotion }) }), emotion).toBe(3)
+    }
+    expect(chords('liquidDnb', {})).toBe(5)
   })
 })

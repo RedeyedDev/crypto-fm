@@ -1,5 +1,5 @@
 import * as Tone from 'tone'
-import type { PercVoiceSpec, SynthVoiceSpec } from '../music/presets/types'
+import type { PercVoiceSpec, SnareSpec, SynthVoiceSpec } from '../music/presets/types'
 import { midiToFrequency } from '../music/theory'
 
 /** One playable sound. Times are absolute audio-context seconds. */
@@ -8,6 +8,8 @@ export interface Voice {
   trigger(midi: number, velocity: number, time: number, duration: number): void
   /** Cuts a ringing sound short (closed hi-hat choking the open one). */
   choke?(time: number): void
+  /** Called on every sixteenth, for movements in time with the track. */
+  modulate?(step: number, stepSec: number, time: number): void
   dispose(): void
 }
 
@@ -30,11 +32,17 @@ function createDrive(amount: number): Tone.WaveShaper {
   return shaper
 }
 
+/** Below this frequency a voice with a `sub` leaves the room to it. */
+const SUB_SPLIT_HZ = 95
+/** Share of a wobble in which the filter opens; it takes longer to close. */
+const WOBBLE_RISE = 0.4
+
 /** Pitched voice for bass, lead, arpeggio and pads. */
 export function createSynthVoice(spec: SynthVoiceSpec): Voice {
   const { envelope, filter } = spec
   const tail: Tone.ToneAudioNode[] = []
   let synth: Tone.PolySynth<Tone.MonoSynth> | Tone.PolySynth<Tone.FMSynth> | Tone.MonoSynth | Tone.FMSynth
+  let modulate: Voice['modulate']
 
   if (spec.fm) {
     const options = {
@@ -69,17 +77,53 @@ export function createSynthVoice(spec: SynthVoiceSpec): Voice {
         octaves: filter.envOctaves,
       },
     }
-    synth =
-      spec.polyphony > 1
-        ? new Tone.PolySynth({ voice: Tone.MonoSynth, maxPolyphony: spec.polyphony, options })
-        : new Tone.MonoSynth(options)
+    if (spec.polyphony > 1) {
+      synth = new Tone.PolySynth({ voice: Tone.MonoSynth, maxPolyphony: spec.polyphony, options })
+    } else {
+      const mono = new Tone.MonoSynth(options)
+      if (spec.wobble) modulate = createWobble(mono.filter, spec.wobble)
+      synth = mono
+    }
   }
 
   if (spec.distortion) tail.push(createDrive(spec.distortion))
-  tail.push(new Tone.Volume(spec.volume))
-  return chain([synth, ...tail], (midi, velocity, time, duration) => {
+  if (spec.sub !== undefined) tail.push(new Tone.Filter({ type: 'highpass', frequency: SUB_SPLIT_HZ, Q: 0.7, rolloff: -12 }))
+  const volume = new Tone.Volume(spec.volume)
+  const voice = chain([synth, ...tail, volume], (midi, velocity, time, duration) => {
     synth.triggerAttackRelease(midiToFrequency(midi), duration, time, velocity)
   })
+  if (spec.sub === undefined) return { ...voice, modulate }
+
+  const sub = new Tone.Synth({ oscillator: { type: 'sine' }, envelope, portamento: spec.portamento ?? 0, volume: spec.sub })
+  sub.connect(volume)
+  return {
+    ...voice,
+    modulate,
+    trigger: (midi, velocity, time, duration) => {
+      voice.trigger(midi, velocity, time, duration)
+      sub.triggerAttackRelease(midiToFrequency(midi), duration, time, velocity)
+    },
+    dispose: () => {
+      voice.dispose()
+      sub.dispose()
+    },
+  }
+}
+
+/** Every movement is scheduled on the sixteenth it starts on, so the filter stays on the beat while the tempo drifts. */
+function createWobble({ detune }: Tone.Filter, { cycles, octaves }: NonNullable<SynthVoiceSpec['wobble']>): Voice['modulate'] {
+  const lengths = new Map<number, number>()
+  let start = 0
+  for (const cycle of cycles) {
+    lengths.set(start, cycle)
+    start += cycle
+  }
+  return (step, stepSec, time) => {
+    const length = lengths.get(step)
+    if (length === undefined) return
+    detune.linearRampTo(octaves * 1200, length * stepSec * WOBBLE_RISE, time)
+    detune.linearRampToValueAtTime(0, time + length * stepSec)
+  }
 }
 
 export interface MembraneSpec {
@@ -142,6 +186,31 @@ export function createClapVoice(source: Tone.Noise, spec: NoiseSpec): Voice {
       tail.triggerAttack(time + 0.03, velocity * 0.7)
     },
     dispose: () => [filter, burst, tail, volume].forEach((node) => node.dispose()),
+  }
+}
+
+/** Snare: the clap has only noise, this one also has a drum under it. */
+export function createSnareVoice(source: Tone.Noise, spec: SnareSpec): Voice {
+  const body = new Tone.MembraneSynth({
+    pitchDecay: 0.012,
+    octaves: 2,
+    oscillator: { type: 'triangle' },
+    envelope: { attack: 0.001, decay: spec.bodyDecay, sustain: 0, release: 0.02 },
+  })
+  const filter = new Tone.Filter({ type: 'highpass', frequency: spec.noise.frequency, Q: 0.7, rolloff: -12 })
+  const wires = new Tone.AmplitudeEnvelope({ attack: 0.001, decay: spec.noise.decay, sustain: 0, release: 0.02 })
+  const level = new Tone.Volume(spec.noise.volume)
+  const mix = spec.distortion ? createDrive(spec.distortion) : new Tone.Gain(1)
+  const volume = new Tone.Volume(spec.volume)
+  source.chain(filter, wires, level, mix, volume)
+  body.connect(mix)
+  return {
+    output: volume,
+    trigger: (_midi, velocity, time) => {
+      body.triggerAttackRelease(spec.frequency, spec.bodyDecay, time, velocity)
+      wires.triggerAttack(time, velocity)
+    },
+    dispose: () => [body, filter, wires, level, mix, volume].forEach((node) => node.dispose()),
   }
 }
 

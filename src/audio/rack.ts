@@ -4,10 +4,21 @@ import type { MoodTone } from '../music/mood/tone'
 import type { SoundSpec } from '../music/presets/types'
 import { INSTRUMENTS } from '../music/types'
 import type { DrumSound, InstrumentId, NoteEvent } from '../music/types'
-import { createClapVoice, createMembraneVoice, createNoiseVoice, createPercVoice, createSynthVoice } from './voices'
+import { createClapVoice, createMembraneVoice, createNoiseVoice, createPercVoice, createSnareVoice, createSynthVoice } from './voices'
 import type { Voice } from './voices'
 
 type PitchedId = Exclude<InstrumentId, 'perc' | 'hats'>
+
+/** The channel every drum belongs to. */
+const DRUM_CHANNEL: Record<DrumSound, 'perc' | 'hats'> = {
+  kick: 'perc',
+  clap: 'perc',
+  snare: 'perc',
+  percA: 'perc',
+  percB: 'perc',
+  hatClosed: 'hats',
+  hatOpen: 'hats',
+}
 
 /** Treble above this frequency follows the mood. */
 const SHELF_HZ = 1_800
@@ -48,7 +59,8 @@ function createImpulse(decaySec: number): Tone.ToneAudioBuffer {
  */
 export class InstrumentRack {
   private readonly noise = new Tone.Noise('white')
-  private readonly drums: Record<DrumSound, Voice>
+  /** A genre has a clap or a snare, not both. */
+  private readonly drums: Partial<Record<DrumSound, Voice>>
   private readonly pitched: Record<PitchedId, Voice>
   private readonly buses: Record<InstrumentId, Tone.Gain>
   private readonly sends: Tone.Gain[] = []
@@ -68,7 +80,8 @@ export class InstrumentRack {
     const { drums, fx } = sound
     this.drums = {
       kick: createMembraneVoice(drums.kick),
-      clap: createClapVoice(this.noise, drums.clap),
+      ...(drums.clap && { clap: createClapVoice(this.noise, drums.clap) }),
+      ...(drums.snare && { snare: createSnareVoice(this.noise, drums.snare) }),
       percA: createPercVoice(this.noise, drums.percA),
       percB: createPercVoice(this.noise, drums.percB),
       hatClosed: createNoiseVoice(this.noise, drums.hatClosed, 'highpass'),
@@ -83,8 +96,9 @@ export class InstrumentRack {
 
     this.buses = Object.fromEntries(INSTRUMENTS.map((id) => [id, new Tone.Gain(1)])) as Record<InstrumentId, Tone.Gain>
     for (const id of INSTRUMENTS) this.buses[id].connect(connections.inputs[id])
-    for (const key of ['kick', 'clap', 'percA', 'percB'] as const) this.drums[key].output.connect(this.buses.perc)
-    for (const key of ['hatClosed', 'hatOpen'] as const) this.drums[key].output.connect(this.buses.hats)
+    for (const [sound, voice] of Object.entries(this.drums) as [DrumSound, Voice][]) {
+      voice.output.connect(this.buses[DRUM_CHANNEL[sound]])
+    }
     for (const key of ['bass', 'lead', 'arp', 'atmos'] as const) {
       const shelf = new Tone.Filter({ type: 'highshelf', frequency: SHELF_HZ, gain: 0 })
       this.pitched[key].output.chain(shelf, this.buses[key])
@@ -135,16 +149,23 @@ export class InstrumentRack {
   trigger(event: NoteEvent, time: number, stepSec: number): void {
     const duration = Math.max(0.03, event.length * stepSec)
     if (event.drum) {
+      const voice = this.drums[event.drum]
+      if (!voice) return
       const hits = event.ratchet ?? 1
       for (let i = 0; i < hits; i++) {
-        this.play(event.drum, this.drums[event.drum], event, time + (i * stepSec) / hits, duration)
+        this.play(event.drum, voice, event, time + (i * stepSec) / hits, duration)
       }
-      if (event.drum === 'hatClosed') this.drums.hatOpen.choke?.(time)
+      if (event.drum === 'hatClosed') this.drums.hatOpen?.choke?.(time)
       return
     }
     const id = event.instrument as PitchedId
     // Chord notes share one start time, so only single-voice parts need the monotonic guard.
     this.pitched[id].trigger(event.midi, event.velocity, time, duration)
+  }
+
+  /** Moves the filters that are tied to the beat. Runs on every sixteenth. */
+  modulate(step: number, stepSec: number, time: number): void {
+    for (const voice of Object.values(this.pitched)) voice.modulate?.(step, stepSec, time)
   }
 
   /** Glides timbre and room towards the mood. Notes and tails that are sounding move along. */

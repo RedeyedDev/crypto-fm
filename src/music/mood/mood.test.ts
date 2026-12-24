@@ -220,7 +220,14 @@ describe('harmony planning', () => {
   const plan = (id: Parameters<typeof getPreset>[0], emotion: EmotionId, previous: PhraseHarmony | null, tensionLevel = 0) => {
     const preset = getPreset(id)
     return planHarmony(
-      { profile: preset.mood, tonality: preset.tonality, mood: makeMood({ emotion }), tensionLevel, register: preset.atmos.register },
+      {
+        profile: preset.mood,
+        tonality: preset.tonality,
+        mood: makeMood({ emotion }),
+        tensionLevel,
+        richness: preset.richness,
+        register: preset.atmos.register,
+      },
       previous,
     )
   }

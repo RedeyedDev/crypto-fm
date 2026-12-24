@@ -155,6 +155,9 @@ test('changes preset, key and tempo while playing', async ({ page }) => {
     ['Ambient', 60, 85],
     ['Dark Techno', 125, 138],
     ['Cyberpunk', 90, 115],
+    ['Dancefloor DnB', 172, 176],
+    ['Neurofunk', 172, 178],
+    ['Liquid DnB', 170, 175],
     ['Minimal Techno', 120, 128],
   ] as const) {
     await page.getByRole('radio', { name }).click()
@@ -368,6 +371,26 @@ test('tunes the genre dial with the keyboard', async ({ page }) => {
   await expect(page.getByRole('radio', { name: 'Dark Techno' })).toBeChecked()
   await expect(page.getByRole('radio', { name: 'Dark Techno' })).toBeFocused()
   await expect.poll(async () => Number(await page.getByTestId('bpm').textContent())).toBeGreaterThanOrEqual(125)
+})
+
+test('shows a chosen station whole, on a desktop and on phones', async ({ page }) => {
+  await mockExchanges(page)
+  await page.goto('/')
+  const dial = page.getByRole('radiogroup', { name: 'Genre' })
+  await expect(dial.getByRole('radio')).toHaveCount(8)
+  for (const width of [1440, 1024, 390, 360]) {
+    await page.setViewportSize({ width, height: 800 })
+    // The slowest, one in the middle, and the three that share almost the same tempo.
+    for (const name of ['Ambient', 'Deep House', 'Liquid DnB', 'Dancefloor DnB', 'Neurofunk']) {
+      const station = dial.getByRole('radio', { name })
+      await station.click()
+      await expect(station).toBeChecked()
+      const label = station.getByText(name, { exact: true })
+      await expect(label).toBeInViewport({ ratio: 1 })
+      expect(await label.evaluate((el) => el.scrollWidth - el.clientWidth), `${name} at ${width}`).toBeLessThanOrEqual(0)
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
+  }
 })
 
 test('holds the wordmark still when reduced motion is requested', async ({ page }) => {

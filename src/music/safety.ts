@@ -7,7 +7,7 @@ import { clamp, finiteOr, slewLimit } from '../lib/math'
  */
 
 export const BPM_ABSOLUTE_MIN = 40
-export const BPM_ABSOLUTE_MAX = 160
+export const BPM_ABSOLUTE_MAX = 180
 
 /** Fastest tempo drift the market may cause, in BPM per second. */
 export const BPM_AUTO_SLEW_PER_SEC = 1

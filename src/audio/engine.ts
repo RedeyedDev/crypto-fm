@@ -250,6 +250,7 @@ export class ToneEngine implements AudioEngine {
       this.rack?.setStepDuration(stepSec, time)
       this.applyContinuous(time, stepSec * 4, frame.absStep)
     }
+    this.rack?.modulate(frame.step, stepSec, time)
     for (const event of frame.events) {
       this.rack?.trigger(event, soundTime, stepSec)
       if (event.drum === 'kick') this.duck(soundTime, stepSec)

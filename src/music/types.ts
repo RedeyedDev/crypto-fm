@@ -96,12 +96,13 @@ export interface MusicParams {
   mood: MoodParams | null
 }
 
-export type DrumSound = 'kick' | 'clap' | 'percA' | 'percB' | 'hatClosed' | 'hatOpen'
+export type DrumSound = 'kick' | 'clap' | 'snare' | 'percA' | 'percB' | 'hatClosed' | 'hatOpen'
 
 /** General MIDI percussion keys used for drum notes in MIDI export and Web MIDI. */
 export const DRUM_MIDI: Record<DrumSound, number> = {
   kick: 36,
   clap: 39,
+  snare: 38,
   percA: 37,
   percB: 45,
   hatClosed: 42,

@@ -89,7 +89,7 @@ Trades pass through these steps before they can influence anything:
 | BTC momentum | Bassline | Strength sets the number of notes and the interval choice, direction makes the line rise or fall, volatility adds octave jumps |
 | ETH price change | Lead melody | Size sets the number of notes, direction the contour, volatility the range |
 | SOL volatility | Arpeggiator | Volatility sets the note rate, price change the direction, volume the octave span |
-| HYPE trading activity | Percussion | Activity sets the intensity and backbeat, buying adds syncopated kicks, volatility adds phrase-end fills |
+| HYPE trading activity | Percussion | Activity sets the intensity and backbeat (Cyberpunk and drum & bass always have one), buying adds syncopated kicks, volatility adds phrase-end fills |
 | DOGE trade frequency | Hi-hats | Frequency selects the pattern, volume opens the hats and strengthens accents, imbalance moves the accent |
 | Total volume | Rhythmic density | Share of the optional notes that play in bassline, arpeggio, percussion and hi-hats, but not in the lead. In Minimal Techno also how often the chord stabs appear. With the Mood Engine on, energy has the larger share |
 | Market volatility | Filter and tempo | Filter cutoff and sweep depth, tempo within the range of the preset. With the Mood Engine on, mood shares the filter, and energy sets the tempo and the sweep |
@@ -162,8 +162,12 @@ Every genre has its own modes, chord progressions and strength of expression (`m
 | Deep House | Harmonic minor | Minor | Dorian | Mixolydian | Major |
 | Ambient | Phrygian | Minor | Mixolydian | Major | Lydian |
 | Dark Techno | Phrygian | Harmonic minor | Minor | Dorian | Dorian |
+| Cyberpunk | Phrygian | Minor | Dorian | Mixolydian | Lydian |
+| Dancefloor DnB | Phrygian | Harmonic minor | Minor | Mixolydian | Major |
+| Neurofunk | Phrygian | Harmonic minor | Minor | Minor | Dorian |
+| Liquid DnB | Harmonic minor | Minor | Dorian | Major | Lydian |
 
-**Chord loops.** Every state of a genre has three loops of four bars, from simple to developed, made of major and minor chords only. A loop starts on the tonic and ends on a chord that pulls back to it, for example i–VI–III–VII (Cyberpunk, Melancholy), i–III–v–IV (Deep House, Neutral) or I–V–vi–IV (Minimal Techno, Euphoria). Sevenths and ninths are added only where they fit the chord.
+**Chord loops.** Every state of a genre has three loops of four bars, from simple to developed, made of major and minor chords only. A loop starts on the tonic and ends on a chord that pulls back to it, for example i–VI–III–VII (Cyberpunk, Melancholy), i–III–v–IV (Deep House, Neutral) or I–V–vi–IV (Minimal Techno, Euphoria). Sevenths and ninths are added only where they fit the chord. Most genres wait for a tense market with them, Liquid DnB always plays them. A bar of drum & bass lasts only 1.4 seconds, so its simplest loops change the chord every two bars.
 
 **Hook.** The melody is a one-bar figure that repeats while the chords change below it, and bends to each of them. A section of 16 bars has the form A A B A; in Neutral the hook stays the same throughout. Bassline, arpeggio and drums keep their pattern for the whole section, as long as the market does not ask for another one. The bass stays on root, fifth and octave, so the chords are easy to follow.
 
@@ -182,7 +186,6 @@ The genre decides about sounds and drums, the market about the mood. The knob un
 Pop is the default, and what this chapter describes. The other vibes have chord loops for every mode (`src/music/mood/vibes.ts`), so the mood still sets the mode: Underground in Euphoria is brighter than in Despair. Drums never change with the vibe.
 
 **New hook** replaces the melody and nothing else. The knob and the button are heard from the next bar on. Both belong to the Mood Engine and disappear when it is switched off.
-| Cyberpunk | Phrygian | Minor | Dorian | Mixolydian | Lydian |
 
 **Transitions.** All modes of a station share one tonic. A new mood waits for the next phrase. That phrase begins in the old mode and moves to the new one through chords that belong to both, and the phrase after it opens on the tonic. One phrase crosses at most two states. Chord voices move as little as possible, common notes stay where they are, and no note rings into a mode it does not belong to. Filter, treble, reverb and tempo glide.
 
@@ -213,7 +216,7 @@ Studio has the sensitivities for mood and energy (×0 to ×2). Everything else i
 
 ### Safety limits
 
-- Tempo stays inside the range of the preset and moves by at most 1 BPM per second (6 by hand).
+- Tempo stays inside the range of the preset, never leaves 40 to 180 BPM, and moves by at most 1 BPM per second (6 by hand).
 - No fader can boost a signal above unity gain.
 - The output passes a compressor, a limiter and a soft clipper that cannot exceed 97% of full scale.
 
@@ -226,6 +229,15 @@ Studio has the sensitivities for mood and energy (×0 to ×2). Everything else i
 | Ambient | 60–85 | D lydian |
 | Dark Techno | 125–138 | D phrygian |
 | Cyberpunk | 90–115 | F♯ minor |
+| Dancefloor DnB | 172–176 | G minor |
+| Neurofunk | 172–178 | F phrygian |
+| Liquid DnB | 170–175 | B dorian |
+
+The three kinds of drum & bass share a broken beat: kick on the first and the eleventh sixteenth, snare on two and four in every bar. Bass, lead and arpeggio move at half the speed of the drums.
+
+- **Dancefloor DnB** is the anthem: dense drums, a plain heavy bass, a bright lead.
+- **Neurofunk** is the machine: a detuned reese bass whose filter growls in time with the bar, dry drums, hardly any melody.
+- **Liquid DnB** is the warm one: a round sub, sevenths and ninths on soft pads, a light break with quiet snares in between.
 
 A preset is a data file in `src/music/presets/` with its own patterns, harmony, sounds, effects and sensitivities. Loading one also loads its key and sensitivities; the vibe stays. While **Follow mood** is on, only the tonic of that key counts, because the mood chooses the scale. While music plays, the change happens on the next bar line.
 

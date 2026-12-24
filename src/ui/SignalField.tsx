@@ -27,6 +27,7 @@ const FADE_MS = 260
 const DRUM_NAMES: Record<DrumSound, string> = {
   kick: 'kick',
   clap: 'clap',
+  snare: 'snare',
   percA: 'perc',
   percB: 'perc',
   hatClosed: 'hat',
@@ -178,7 +179,8 @@ function collectHits(state: StationState, lastStep: { current: string }, hits: H
     const repeated = label ? hits.findIndex((hit) => hit.label === label) : -1
     if (repeated >= 0) hits.splice(repeated, 1)
     hits.push({
-      hz: event.drum ? drums[event.drum].frequency : midiToFrequency(event.midi),
+      // Until the bar line the old genre is still playing, maybe with a drum that the new one does not have.
+      hz: event.drum ? (drums[event.drum]?.frequency ?? MIN_HZ) : midiToFrequency(event.midi),
       label,
       at,
       holdMs: event.drum ? 90 : Math.min(900, event.length * stepMs),

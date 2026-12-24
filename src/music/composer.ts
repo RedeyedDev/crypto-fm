@@ -89,7 +89,15 @@ export interface PhraseState {
     /** Chord notes as scale steps above the root. */
     chord: readonly number[]
   }
-  perc: { clap: boolean; ghostThresholds: number[]; hits: PercHit[]; fills: boolean; pushed: boolean }
+  perc: {
+    clap: boolean
+    ghostThresholds: number[]
+    /** Null in genres without quiet snares between the backbeats. */
+    snareThresholds: number[] | null
+    hits: PercHit[]
+    fills: boolean
+    pushed: boolean
+  }
   hats: {
     grid: readonly number[]
     thresholds: number[]
@@ -148,7 +156,14 @@ export function createPhrase(ctx: ComposeContext, index: number, previous: Phras
   const { params, preset, seed } = ctx
   const harmony = params.mood
     ? planHarmony(
-        { profile: preset.mood, tonality: ctx.tonality, mood: params.mood, tensionLevel: params.tensionLevel, register: preset.atmos.register },
+        {
+          profile: preset.mood,
+          tonality: ctx.tonality,
+          mood: params.mood,
+          tensionLevel: params.tensionLevel,
+          richness: preset.richness,
+          register: preset.atmos.register,
+        },
         previous,
       )
     : null
@@ -169,7 +184,7 @@ export function createPhrase(ctx: ComposeContext, index: number, previous: Phras
     hats: createHats(ctx, stream('hats'), feeling),
     atmos: {
       level: params.drives.atmos.level,
-      size: 3 + (params.tensionLevel >= 1 ? 1 : 0) + (params.tensionLevel >= 3 ? 1 : 0),
+      size: 3 + (params.tensionLevel >= 1 ? 1 : 0) + (params.tensionLevel >= 3 ? 1 : 0) + (preset.richness ?? 0),
     },
   }
 }
@@ -374,14 +389,15 @@ function createArp(ctx: ComposeContext, rng: Rng, feeling: Feeling | null): Phra
   const spec = ctx.preset.arp
   const drive = ctx.params.drives.arp
   const gates = spec.gates[playedLevel('arp', drive.level, feeling?.params ?? null)]
+  const rich = (ctx.preset.richness ?? 0) > 0
   return {
     gates,
     thresholds: gates.map((_, step) => (1 - STEP_WEIGHT[step]) * 0.5 + rng.next() * 0.3),
     order: drive.direction,
     octaves: arpOctaves(ctx.preset, drive.colorLevel, feeling?.params ?? null),
     chord: feeling
-      ? (feeling.vibe.arpeggio ?? feeling.expression.arpeggio).slice(0, ctx.params.tensionLevel >= 1 ? 4 : 3)
-      : chordDegrees(0, ctx.params.tensionLevel >= 2 ? 4 : 3),
+      ? (feeling.vibe.arpeggio ?? feeling.expression.arpeggio).slice(0, ctx.params.tensionLevel >= 1 || rich ? 4 : 3)
+      : chordDegrees(0, ctx.params.tensionLevel >= 2 || rich ? 4 : 3),
   }
 }
 
@@ -405,12 +421,14 @@ function createPerc(ctx: ComposeContext, rng: Rng, feeling: Feeling | null, inde
       threshold: rng.next() * 0.7,
     })
   })
+  const thresholds = (weights: StepGrid) => weights.map((weight) => (weight > 0 ? 1 - weight + (rng.next() - 0.5) * 0.2 : 2))
   const interval = fillInterval(ctx.preset, drive.colorLevel, feeling?.params ?? null)
   // A burst gets a fill of its own, and so does the way into a new mood.
   const special = leading || (feeling !== null && feeling.params.surge !== 0)
   return {
     clap: drive.level >= spec.clapFromLevel,
-    ghostThresholds: spec.kickGhost.map((weight) => (weight > 0 ? 1 - weight + (rng.next() - 0.5) * 0.2 : 2)),
+    ghostThresholds: thresholds(spec.kickGhost),
+    snareThresholds: spec.snareGhost ? thresholds(spec.snareGhost) : null,
     hits,
     fills: interval !== null && (special || (index + 1) % interval === 0),
     pushed: drive.direction === 1,
@@ -508,13 +526,18 @@ function drum(sound: DrumSound, instrument: InstrumentId, step: number, velocity
   return { instrument, step, midi: DRUM_MIDI[sound], drum: sound, velocity, length }
 }
 
+/** Velocity of the quiet snares: felt more than heard. */
+const GHOST_SNARE = 0.3
+
 function writePerc({ ctx, phrase, lastOfPhrase, lastOfSection }: BarFrame, out: NoteEvent[]): void {
   const spec = ctx.preset.drums
   const drive = ctx.params.drives.perc
   const perc = phrase.perc
   const gate = densityGate(ctx.params.density)
   const lift = 0.88 + 0.12 * drive.energy
-  const ghostIntensity = clamp01(drive.energy * 0.75 + ctx.params.density * 0.25 + (perc.pushed ? 0.2 : 0))
+  const intensity = drive.energy * 0.75 + ctx.params.density * 0.25
+  const ghostIntensity = clamp01(intensity + (perc.pushed ? 0.2 : 0))
+  const backbeat = spec.backbeat ?? 'clap'
 
   const fill = lastOfPhrase && perc.fills
   const sectionBreak = lastOfSection && spec.sectionBreak && drive.level >= 2
@@ -527,8 +550,11 @@ function writePerc({ ctx, phrase, lastOfPhrase, lastOfSection }: BarFrame, out: 
     } else if (ghostIntensity >= perc.ghostThresholds[step] && !breakHere) {
       out.push(drum('kick', 'perc', step, 0.6 * lift))
     }
-    if (perc.clap && spec.clap[step] > 0 && step < fillFrom) {
-      out.push(drum('clap', 'perc', step, spec.clap[step] * lift))
+    if (step >= fillFrom) continue
+    if (perc.clap && spec.clap[step] > 0) {
+      out.push(drum(backbeat, 'perc', step, spec.clap[step] * lift))
+    } else if (perc.snareThresholds && intensity >= perc.snareThresholds[step]) {
+      out.push(drum(backbeat, 'perc', step, GHOST_SNARE * lift))
     }
   }
 
@@ -542,7 +568,9 @@ function writePerc({ ctx, phrase, lastOfPhrase, lastOfSection }: BarFrame, out: 
     for (let step = fillFrom; step < STEPS_PER_BAR; step++) {
       if (step < 12 && step % 2 === 1) continue
       const progress = (step - fillFrom) / Math.max(1, STEPS_PER_BAR - 1 - fillFrom)
-      out.push(drum(step % 2 === 0 ? 'clap' : 'percA', 'perc', step, 0.35 + 0.45 * progress))
+      // A broken beat hangs on its snare: a roll may surround the backbeat, but not weaken it.
+      const anchor = spec.backbeat && perc.clap ? spec.clap[step] * lift : 0
+      out.push(drum(step % 2 === 0 ? backbeat : 'percA', 'perc', step, Math.max(anchor, 0.35 + 0.45 * progress)))
     }
   } else if (fill && spec.fill === 'sparse') {
     out.push(drum('percB', 'perc', 14, 0.5), drum('percA', 'perc', 15, 0.6))
@@ -731,7 +759,10 @@ function writeAtmos({ ctx, phrase, barInPhrase, chordDegree, tonality }: BarFram
   const tonic = tonicNear(tonality, spec.register)
   const root = chordDegree > 3 ? chordDegree - length : chordDegree
   // Open voicing: root, fifth, third an octave up, then seventh and ninth as tension rises.
-  const plain = [root, root + 4, root + 2 + length, root + 6, root + 8].slice(0, phrase.atmos.size)
+  const open = [0, 4, 2 + length, 6, 8]
+  // Where sevenths and ninths belong to the genre, the sour ones are left out here as well.
+  const steps = ctx.preset.richness ? fittingSteps(tonality, chordDegree, open) : open
+  const plain = steps.slice(0, phrase.atmos.size).map((step) => root + step)
   const planned = phrase.harmony?.bars
   const voicing = planned?.[barInPhrase].voicing ?? plain.map((degree) => degreeToMidi(tonality, degree, tonic))
 

@@ -40,6 +40,8 @@ export interface HarmonyRequest {
   tonality: Tonality
   mood: MoodParams
   tensionLevel: number
+  /** Colours that the genre has in every chord. */
+  richness?: number
   /** Pitch the chords are centred on. */
   register: number
 }
@@ -82,7 +84,7 @@ export function planHarmony(request: HarmonyRequest, previous: PhraseHarmony | n
       const stays = i > 0 && bar.degree === bars[i - 1].degree && bar.tonality.scale === bars[i - 1].tonality.scale
       if (stays && voicing) return { ...bar, voicing }
       const steps = fittingSteps(bar.tonality, bar.degree, VIBES[vibe].voicing ?? EXPRESSION[emotion].voicing)
-      voicing = voiceChord(bar.tonality, bar.degree, steps.slice(0, chordSize(mood, request.tensionLevel)), request.register, voicing)
+      voicing = voiceChord(bar.tonality, bar.degree, steps.slice(0, chordSize(mood, request.tensionLevel) + (request.richness ?? 0)), request.register, voicing)
       return { ...bar, voicing }
     })
   }

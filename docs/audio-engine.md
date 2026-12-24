@@ -12,7 +12,7 @@ What the listener experiences is in the README: "How the market plays the music"
 | Rhythm, note choice, register of a genre | `drums`, `hats`, `bass`, `lead`, `arp`, `atmos` in the same file | `composer.test.ts` |
 | Tempo range, swing, default key of a genre | `bpmRange`, `swing`, `tonality` in the same file | `composer.test.ts` |
 | Reverb, delay, ducking, filter range of a genre | `sound.fx` in the same file | your ears |
-| How a kind of voice is built (synth, drum, noise, clap) | `src/audio/voices.ts` | your ears |
+| How a kind of voice is built (synth, drum, noise, clap, snare) | `src/audio/voices.ts` | your ears |
 | Effects, sends, treble shelf, changing between presets | `src/audio/rack.ts` | your ears |
 | Master chain, buses, ducking, market filter, transport | `src/audio/engine.ts`: `buildGraph`, `applyContinuous`, `duck`, `tick` | Playwright "plays audible music" |
 | Fader curve, mute and solo, panning, limiter, output ceiling | `src/audio/mixer.ts` | `audioLogic.test.ts` |
@@ -26,6 +26,7 @@ What the listener experiences is in the README: "How the market plays the music"
 | How the mood colours the sound | `moodTone` in `src/music/mood/tone.ts` | `mood.test.ts` |
 | When the mood changes state | `DEFAULT_MOOD_CONFIG` in `src/music/mood/engine.ts` | `mood.test.ts` |
 | Tempo and velocity limits | `src/music/safety.ts` | `mapper.test.ts` |
+| The broken beat and the half-time feel of drum & bass | `drums`, `bass`, `lead`, `arp` in the three presets | `composer.test.ts` "drum & bass" |
 | Scales and pitch helpers | `src/music/theory.ts` | `theory.test.ts` |
 | Recording, MIDI file, MIDI output, WAV | `src/recording/` | `recording.test.ts` |
 
@@ -101,14 +102,16 @@ All types are in `src/music/types.ts`, with comments. The essentials:
 
 | Channel | Source | `level` | `direction` | `colorLevel` |
 |---|---|---|---|---|
-| `perc` | HYPE | number of hits, backbeat from `clapFromLevel`, length of rolls | 1 adds syncopated kicks | fills |
+| `perc` | HYPE | number of hits, backbeat from `clapFromLevel` (0 = always), length of rolls | 1 adds syncopated kicks | fills |
 | `hats` | DOGE | grid, rolls from level 3 | −1 moves accents to the downbeat | open hats from 1, stronger accents |
 | `bass` | BTC | rhythm, more daring intervals (Mood Engine on: what the vibe allows, `bassPool`) | line rises or falls | 2 adds an octave jump |
 | `lead` | ETH | notes per two-bar motif | contour | melodic range |
 | `arp` | SOL | gate grid | up, up-down, down | octaves |
 | `atmos` | whole market | number of stabs; pads ignore it | – | – |
 
-`density` thins out hats, percussion, bass and arpeggio through fixed thresholds (`densityGate`). It does not thin out the lead. `tensionLevel` makes chords richer, and picks the progression while the Mood Engine is off.
+`density` thins out hats, percussion, bass and arpeggio through fixed thresholds (`densityGate`). It does not thin out the lead. `tensionLevel` makes chords richer, and picks the progression while the Mood Engine is off. A genre with `richness` has sevenths and ninths at every tension.
+
+Extra kicks (`kickGhost`) and quiet snares (`snareGhost`) follow the continuous `energy` of `perc` and `density`, not the level.
 
 ### Mood Engine on or off
 
@@ -131,23 +134,25 @@ With it off, the output must be note for note what it was before the engine exis
 7. **Every node of a rack needs `dispose`.** Add it to `effects`, `sends` or `shelves`, or return it from a voice through `chain`. Otherwise each change of preset leaks it.
 8. **Times.** Inside `tick`, schedule with the `time` it receives. For changes from the UI use `Tone.immediate()`.
 9. **Glide, don't jump.** Set continuous parameters with a ramp, or they click.
-10. **Chance** comes only from the seeded streams in `src/lib/rng.ts`, so the same market always gives the same music.
+10. **Fast genres turn to mush easily.** Above 160 BPM keep bass, lead and arpeggio on even steps, so they move at half the speed of the drums. Hold the chords of simple loops for two bars and let pads speak within a third of a second. The "drum & bass" tests check the steps and the loops.
+11. **Detuned voices have a weak, uneven low end,** because their fundamentals cancel each other at the start of a note and drift afterwards. Give such a bass a `sub`: a pure sine that takes over the lows.
+12. **Chance** comes only from the seeded streams in `src/lib/rng.ts`, so the same market always gives the same music.
 
 `engine.ts`, `rack.ts` and `voices.ts` in `src/audio/` have no unit tests, because the test environment has no Web Audio. Passing tests say nothing about how they sound.
 
 ## Recipes
 
-**A new setting for a synth voice.** Add an optional field to `SynthVoiceSpec` in `src/music/presets/types.ts`, use it in `createSynthVoice`, set it in the presets that want it. Without the field the voice must sound as before.
+**A new setting for a synth voice.** Add an optional field to `SynthVoiceSpec` in `src/music/presets/types.ts`, use it in `createSynthVoice`, set it in the presets that want it. Without the field the voice must sound as before. For a movement in time with the track, follow `wobble`: the voice returns `modulate`, which runs on every sixteenth and schedules the movement from there. A free-running LFO would drift away from the bar.
 
 **A new effect.** If its settings belong to the genre, build it in the constructor of `InstrumentRack` with settings in `FxSpec`, and add it to `effects`. If there is one for all genres, build it in `buildGraph`.
 
 **A new sound parameter that follows mood or energy.** Add it to `MoodTone`, calculate it in `moodTone`, give it a neutral value in `plainTone`, and apply it in `InstrumentRack.setTone` or `ToneEngine.applyContinuous`.
 
-**A new genre.** Copy a preset file, add the ID to `PresetId` and the preset to `PRESETS` in `src/music/presets/index.ts`. Give every state in `mood.modes` a seven-note scale that shares a chord with its neighbours, and three chord loops that start on the tonic, end elsewhere and avoid diminished and augmented chords. The tests with the list of presets, the number five and the fingerprints need the new entry, and the README its tables. The genre dial sorts itself by tempo; check that it still fits on a phone.
+**A new genre.** Copy a preset file, add the ID to `PresetId` and the preset to `PRESETS` in `src/music/presets/index.ts`. Give every state in `mood.modes` a seven-note scale that shares a chord with its neighbours, and three chord loops that start on the tonic, end elsewhere and avoid diminished and augmented chords. `BPM_ABSOLUTE_MAX` must allow its tempo. The tests with the list of presets and the fingerprints need the new entry, and the README its tables. The genre dial sorts itself by tempo, but the number of its columns and its width on phones are fixed in `src/ui/StationDial.tsx`.
 
 **A new vibe.** Add the ID to `VIBE_IDS` and an entry to `VIBES`. The loops need every `ModeId`, start on the tonic, end elsewhere and avoid diminished chords. If a melody or a bass needs more than the existing fields, extend `VibeMelody` or `BassRole`. The knob in `src/ui/VibeDial.tsx` places its positions by itself; check that the labels still fit on a phone.
 
-**A new drum sound.** Extend `DrumSound` and `DRUM_MIDI`, `DrumKitSpec`, all presets, and `drums` in the rack. The type checker finds these. It does not find the two loops in the `InstrumentRack` constructor that connect drums to their bus (forgotten there, the sound stays silent) and `DRUM_ROWS` in `src/ui/PatternLane.tsx`.
+**A new drum sound.** Extend `DrumSound`, `DRUM_MIDI`, `DrumKitSpec` and `drums` in the rack. The type checker finds the other tables, but not `DRUM_ROWS` in `src/ui/PatternLane.tsx`. If only some genres have the sound, make it optional in `DrumKitSpec`, as `clap` and `snare` are: the rack skips what is missing, and a test checks that every drum a preset plays has a sound.
 
 **A new channel.** Add it to `INSTRUMENTS` and run `npm run typecheck`: most tables are complete records, so it lists the missing entries. Check by hand the routing to `gate` or `duck` in `buildGraph`, the bus loops in the rack, `MELODIC` in the mapper and the layout of the UI.
 
@@ -165,4 +170,4 @@ To hear it, run `npm run dev` and open `/#studio`:
 - Switch the Mood Engine off to hear the plain preset.
 - Record before and after and compare the WAV files. The seed depends on the prices when Play is pressed, so two takes have different notes: compare sound and level, not the melody.
 
-Volumes in presets are in dB and nothing evens them out, so compare the loudness of a changed genre with the others. The limiter hides a mix that is too hot: it gets denser instead of louder.
+Volumes in presets are in dB and nothing evens them out, so compare the loudness of a changed genre with the others. The limiter hides a mix that is too hot: it gets denser instead of louder. In a medium market, recordings lie between −19 LUFS (Ambient) and −14 LUFS (Dark Techno, Neurofunk).
