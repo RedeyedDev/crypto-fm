@@ -5,8 +5,10 @@ import { EXPRESSION } from './mood/profiles'
 import type { EmotionExpression } from './mood/profiles'
 import { fittingSteps, planHarmony } from './mood/harmony'
 import type { PhraseHarmony } from './mood/harmony'
-import { arpOctaves, expressed, fillInterval, leadNoteCount, leadSpan, openHatsEnabled, progressionFor } from './derive'
-import type { PresetDefinition } from './presets/types'
+import { VIBES } from './mood/vibes'
+import type { BassRole, Vibe } from './mood/vibes'
+import { arpOctaves, expressed, fillInterval, leadNoteCount, leadSpan, openHatsEnabled, playedLevel, progressionFor } from './derive'
+import type { PresetDefinition, StepGrid } from './presets/types'
 import { clampVelocity } from './safety'
 import { chordDegrees, degreeToMidi, isInScale, rubsAgainstChord, scaleLength, snapToChord, tonicNear } from './theory'
 import type { Tonality } from './theory'
@@ -31,7 +33,8 @@ import type { BarPattern, DrumSound, InstrumentId, MoodParams, MusicParams, Note
  * With the Mood Engine on, each phrase also gets a harmonic plan (`mood/harmony.ts`)
  * and the expression of its emotional state (`mood/profiles.ts`). The groove then holds
  * for a section of four phrases, and the melody is a one-bar hook (`createHook`) in the
- * form A A B A. Rhythms and sounds always come from the preset.
+ * form A A B A. The vibe (`mood/vibes.ts`) bends chords, melody and bass away from that.
+ * Drums and sounds always come from the preset.
  */
 
 export interface ComposeContext {
@@ -39,6 +42,8 @@ export interface ComposeContext {
   preset: PresetDefinition
   tonality: Tonality
   seed: number
+  /** Counts how often the listener asked for another melody. */
+  hook?: number
 }
 
 interface BassPhrase {
@@ -69,6 +74,8 @@ interface PercHit {
 
 export interface PhraseState {
   index: number
+  /** The bar of the phrase it was written in: above 0 when the listener changed the music on the way. */
+  start: number
   /** Chord root degree for each bar of the phrase. */
   progression: readonly number[]
   tensionLevel: number
@@ -124,6 +131,7 @@ interface Feeling {
   expression: EmotionExpression
   /** How far the genre goes along, 0..1. */
   strength: number
+  vibe: Vibe
 }
 
 function feelingOf(ctx: ComposeContext, harmony: PhraseHarmony | null): Feeling | null {
@@ -131,11 +139,12 @@ function feelingOf(ctx: ComposeContext, harmony: PhraseHarmony | null): Feeling 
   if (!mood || !harmony) return null
   // A phrase that leads elsewhere still speaks with the voice it started in.
   const emotion = harmony.from ?? harmony.emotion
-  return { params: { ...mood, emotion }, expression: EXPRESSION[emotion], strength: ctx.preset.mood.expression }
+  const params = { ...mood, emotion, vibe: harmony.vibe }
+  return { params, expression: EXPRESSION[emotion], strength: ctx.preset.mood.expression, vibe: VIBES[harmony.vibe] }
 }
 
-/** `previous` is the harmony that is sounding now; without it the phrase starts directly in its state. */
-export function createPhrase(ctx: ComposeContext, index: number, previous: PhraseHarmony | null = null): PhraseState {
+/** `previous` is the harmony of the phrase before; without it the phrase starts directly in its state. */
+export function createPhrase(ctx: ComposeContext, index: number, previous: PhraseHarmony | null = null, start = 0): PhraseState {
   const { params, preset, seed } = ctx
   const harmony = params.mood
     ? planHarmony(
@@ -145,18 +154,16 @@ export function createPhrase(ctx: ComposeContext, index: number, previous: Phras
     : null
   const feeling = feelingOf(ctx, harmony)
   // What returns is remembered: under the Mood Engine the parts are written once per section.
-  const position = index % PHRASES_PER_SECTION
-  const written = harmony ? index - position : index
-  const stream = (id: InstrumentId, from = written): Rng => createRng(hashSeed(seed, from, STREAM[id]))
-  // The third phrase brings another melody before the first one comes home. Neutral is hypnotic and has only one.
-  const contrast = harmony !== null && position === 2 && harmony.emotion !== 'neutral'
+  const written = harmony ? index - (index % PHRASES_PER_SECTION) : index
+  const stream = (id: InstrumentId): Rng => createRng(hashSeed(seed, written, STREAM[id]))
   return {
     index,
+    start,
     harmony,
     progression: harmony ? harmony.bars.map((bar) => bar.degree) : progressionFor(preset, params.tensionLevel),
     tensionLevel: params.tensionLevel,
     bass: createBass(ctx, stream('bass'), feeling),
-    lead: feeling ? createHook(ctx, stream('lead', contrast ? index : written), feeling) : createLead(ctx, stream('lead')),
+    lead: writeMelody(ctx, index, harmony),
     arp: createArp(ctx, stream('arp'), feeling),
     perc: createPerc(ctx, stream('perc'), feeling, index, harmony?.from != null),
     hats: createHats(ctx, stream('hats'), feeling),
@@ -167,26 +174,69 @@ export function createPhrase(ctx: ComposeContext, index: number, previous: Phras
   }
 }
 
+function writeMelody(ctx: ComposeContext, index: number, harmony: PhraseHarmony | null): PhraseState['lead'] {
+  const stream = (from: number) => {
+    // Every wish for another melody opens a new series of streams; the first series does without a number.
+    const wishes = ctx.hook ? [ctx.hook] : []
+    return createRng(hashSeed(ctx.seed, from, STREAM.lead, ...wishes))
+  }
+  const feeling = feelingOf(ctx, harmony)
+  if (!feeling || !harmony) return createLead(ctx, stream(index))
+  const position = index % PHRASES_PER_SECTION
+  // The third phrase brings another melody before the first one comes home. Neutral is hypnotic and has only one.
+  const contrast = position === 2 && harmony.emotion !== 'neutral'
+  const returns = feeling.vibe.melody.form !== 'free' && !contrast
+  return createHook(ctx, stream(returns ? index - position : index), feeling)
+}
+
+/** The same phrase with the melody that `ctx.hook` stands for. */
+export function withNewMelody(ctx: ComposeContext, phrase: PhraseState): PhraseState {
+  return { ...phrase, lead: writeMelody(ctx, phrase.index, phrase.harmony) }
+}
+
+/** Notes a bass line under moving chords is made of, in scale steps above the root. */
+function bassPool(role: BassRole, intervals: readonly number[], unlocked: number): readonly number[] {
+  switch (role) {
+    case 'anchor':
+      return intervals.slice(0, unlocked).filter((interval) => STABLE_BASS.includes(interval))
+    case 'riff':
+      return [0, 0, 7, 4, 6]
+    case 'walk':
+      return [0, 2, 4, 4, 7]
+    case 'free':
+      return [...intervals, 2, 3, 6, 9]
+    case 'octaves':
+      return [0]
+  }
+}
+
 /** Root, fifth and octave. */
 const STABLE_BASS = [0, 4, 7]
 
 function createBass(ctx: ComposeContext, rng: Rng, feeling: Feeling | null): BassPhrase {
   const spec = ctx.preset.bass
   const drive = ctx.params.drives.bass
-  const steps = spec.rhythms[Math.min(drive.level, spec.rhythms.length - 1)]
+  const steps = spec.rhythms[playedLevel('bass', drive.level, feeling?.params ?? null)]
+  const role = feeling?.vibe.bass ?? null
 
   // Stronger momentum unlocks more adventurous intervals.
-  let pool = spec.intervals.slice(0, Math.min(spec.intervals.length, 2 + drive.level))
+  const unlocked = Math.min(spec.intervals.length, 2 + drive.level)
   // Under moving chords the bass has to say which chord it is.
-  if (feeling) pool = [...pool.filter((interval) => STABLE_BASS.includes(interval)), ...feeling.expression.bass]
+  const pool = feeling
+    ? [...bassPool(feeling.vibe.bass, spec.intervals, unlocked), ...feeling.expression.bass]
+    : spec.intervals.slice(0, unlocked)
   const tail = steps.slice(1).map(() => rng.pick(pool))
-  if (drive.colorLevel === 2 && tail.length > 0) {
+  if (role === 'octaves') {
+    tail.forEach((_, i) => (tail[i] = i % 2 === 0 ? scaleLength(ctx.tonality) : 0))
+  } else if (drive.colorLevel === 2 && tail.length > 0) {
     // A volatile source throws in one octave jump.
     tail[rng.int(tail.length)] += scaleLength(ctx.tonality)
   }
   // Momentum direction shapes the line: it climbs when momentum is up and sinks when it is down.
-  if (drive.direction === 1) tail.sort((a, b) => a - b)
-  if (drive.direction === -1) tail.sort((a, b) => b - a)
+  if (role !== 'octaves') {
+    if (drive.direction === 1) tail.sort((a, b) => a - b)
+    if (drive.direction === -1) tail.sort((a, b) => b - a)
+  }
 
   return {
     steps,
@@ -198,8 +248,8 @@ function createBass(ctx: ComposeContext, rng: Rng, feeling: Feeling | null): Bas
 }
 
 /** Weighted choice of onsets without replacement, keeping neighbours apart. Most important first. */
-function drawOnsets(rng: Rng, spec: PresetDefinition['lead'], steps: number, count: number): number[] {
-  const weights = Array.from({ length: steps }, (_, i) => spec.stepWeights[i % STEPS_PER_BAR])
+function drawOnsets(rng: Rng, stepWeights: StepGrid, steps: number, count: number): number[] {
+  const weights = Array.from({ length: steps }, (_, i) => stepWeights[i % STEPS_PER_BAR])
   weights[0] *= 1.5
   const onsets: number[] = []
   for (let n = 0; n < count; n++) {
@@ -233,7 +283,7 @@ function createLead(ctx: ComposeContext, rng: Rng): PhraseState['lead'] {
   const spec = ctx.preset.lead
   const drive = ctx.params.drives.lead
   const motifSteps = STEPS_PER_BAR * 2
-  const onsets = drawOnsets(rng, spec, motifSteps, leadNoteCount(ctx.preset, drive.level)).sort((a, b) => a - b)
+  const onsets = drawOnsets(rng, spec.stepWeights, motifSteps, leadNoteCount(ctx.preset, drive.level, null)).sort((a, b) => a - b)
 
   // The price direction biases the walk up or down.
   const span = leadSpan(ctx.preset, drive.colorLevel, null)
@@ -261,15 +311,20 @@ function createLead(ctx: ComposeContext, rng: Rng): PhraseState['lead'] {
  * The melody under the Mood Engine: a one-bar hook, played in every bar while the chords
  * move below it. `writeLead` bends it to each chord. The hook is always written with all
  * its notes and the market decides how many of them play, so a busier market fills in the
- * same tune instead of replacing it.
+ * same tune instead of replacing it. The vibe can leave every second bar empty (`call`) or
+ * let the melody run over two bars (`free`).
  */
-function createHook(ctx: ComposeContext, rng: Rng, { params, expression, strength }: Feeling): PhraseState['lead'] {
+function createHook(ctx: ComposeContext, rng: Rng, { params, expression, strength, vibe }: Feeling): PhraseState['lead'] {
   const spec = ctx.preset.lead
   const drive = ctx.params.drives.lead
-  const ranked = drawOnsets(rng, spec, STEPS_PER_BAR, Math.ceil(spec.notes[1] / 2))
+  const { melody } = vibe
+  const motifSteps = STEPS_PER_BAR * 2
+  const cell = melody.form === 'free' ? motifSteps : STEPS_PER_BAR
+  const most = Math.min(melody.maxNotes, spec.notes[1])
+  const ranked = drawOnsets(rng, melody.stepWeights ?? spec.stepWeights, cell, melody.form === 'hook' ? Math.ceil(most / 2) : most)
 
   const span = leadSpan(ctx.preset, drive.colorLevel, params)
-  const register = Math.round(expression.register * strength)
+  const register = Math.round(expression.register * strength) + melody.register
   const low = register - Math.floor(span / 2)
   const high = low + span
   // The coin and the mood both pull at the melody; the mood pulls harder.
@@ -288,20 +343,23 @@ function createHook(ctx: ComposeContext, rng: Rng, { params, expression, strengt
       }),
   )
 
-  // An odd number leaves one note out of the second bar: call and response.
-  const count = leadNoteCount(ctx.preset, drive.level)
-  const onsets = [Math.ceil(count / 2), Math.floor(count / 2)].flatMap((size, bar) =>
+  const count = leadNoteCount(ctx.preset, drive.level, params)
+  // A hook fills both bars. An odd number leaves one note out of the second: call and response.
+  const cells = melody.form === 'hook' ? [Math.ceil(count / 2), Math.floor(count / 2)] : [count]
+  const onsets = cells.flatMap((size, i) =>
     ranked
       .slice(0, size)
       .sort((a, b) => a - b)
-      .map((step) => bar * STEPS_PER_BAR + step),
+      .map((step) => i * cell + step),
   )
+  const played = (step: number) => (melody.late && step % 4 === 0 ? step + 1 : step)
   const notes = onsets.map((step, i): LeadNote => {
-    const note = tune.get(step % STEPS_PER_BAR)!
-    const gap = (onsets[i + 1] ?? STEPS_PER_BAR * 2) - step
-    const wanted = (spec.length[0] + (spec.length[1] - spec.length[0]) * note.sustain) * expressed(ctx.preset, expression.sustain)
+    const note = tune.get(step % cell)!
+    const gap = (i + 1 < onsets.length ? played(onsets[i + 1]) : motifSteps) - played(step)
+    const sustain = expressed(ctx.preset, expression.sustain) * melody.sustain
+    const wanted = (spec.length[0] + (spec.length[1] - spec.length[0]) * note.sustain) * sustain
     return {
-      step,
+      step: played(step),
       degree: note.degree,
       length: Math.max(0.5, Math.min(wanted, gap)),
       velocity: (i === 0 ? 0.85 : 0.6 + note.accent * 0.2) * (0.8 + 0.2 * drive.energy),
@@ -315,20 +373,21 @@ function createHook(ctx: ComposeContext, rng: Rng, { params, expression, strengt
 function createArp(ctx: ComposeContext, rng: Rng, feeling: Feeling | null): PhraseState['arp'] {
   const spec = ctx.preset.arp
   const drive = ctx.params.drives.arp
-  const gates = spec.gates[Math.min(drive.level, spec.gates.length - 1)]
+  const gates = spec.gates[playedLevel('arp', drive.level, feeling?.params ?? null)]
   return {
     gates,
     thresholds: gates.map((_, step) => (1 - STEP_WEIGHT[step]) * 0.5 + rng.next() * 0.3),
     order: drive.direction,
     octaves: arpOctaves(ctx.preset, drive.colorLevel, feeling?.params ?? null),
     chord: feeling
-      ? feeling.expression.arpeggio.slice(0, ctx.params.tensionLevel >= 1 ? 4 : 3)
+      ? (feeling.vibe.arpeggio ?? feeling.expression.arpeggio).slice(0, ctx.params.tensionLevel >= 1 ? 4 : 3)
       : chordDegrees(0, ctx.params.tensionLevel >= 2 ? 4 : 3),
   }
 }
 
-/** Highest arpeggio note under the Mood Engine: a wide, bright chord must not turn shrill. */
+/** Highest notes under the Mood Engine: wide, bright chords and climbing melodies must not turn shrill. */
 const ARP_CEILING = 96
+const LEAD_CEILING = 100
 
 function createPerc(ctx: ComposeContext, rng: Rng, feeling: Feeling | null, index: number, leading: boolean): PhraseState['perc'] {
   const spec = ctx.preset.drums
@@ -428,9 +487,9 @@ export function composeBar(ctx: ComposeContext, phrase: PhraseState, bar: number
   return { bar, phrase: phrase.index, barInPhrase, chordDegree, tonality, harmony, events, held }
 }
 
-/** Dynamics of a tonal note: how loud the state speaks, and how hard it leans on the strong beats. */
-function express(event: NoteEvent, { expression, strength }: Feeling): void {
-  const level = 1 + (expression.dynamics - 1) * strength
+/** Dynamics of a tonal note: how loud state and vibe want it, and how hard it leans on the strong beats. */
+function express(event: NoteEvent, { expression, strength, vibe }: Feeling): void {
+  const level = (1 + (expression.dynamics - 1) * strength) * (vibe.balance[event.instrument] ?? 1)
   event.velocity *= level * (1 + expression.contrast * strength * (STEP_WEIGHT[event.step] - 0.6))
 }
 
@@ -513,7 +572,23 @@ function writeHats({ ctx, phrase, lastOfPhrase }: BarFrame, out: NoteEvent[]): v
   }
 }
 
-function writeBass({ ctx, phrase, chordDegree, tonality, lastOfPhrase }: BarFrame, out: NoteEvent[]): void {
+/** Lowest bass note: E1, the open string of a bass guitar. */
+const BASS_FLOOR = 28
+
+/** A semitone above or below the root, in any octave: down there it hides the chord. */
+function soursBass(tonality: Tonality, root: number, degree: number): boolean {
+  const interval = (((degreeToMidi(tonality, degree, 0) - degreeToMidi(tonality, root, 0)) % 12) + 12) % 12
+  return interval === 1 || interval === 11
+}
+
+/** The bass note that leads from one chord to the next: a step away from it, on the near side. */
+function walkingStep(root: number, next: number): number {
+  // Where the chord stays, its fifth below keeps the line moving.
+  if (next === root) return root - 3
+  return next + (next > root ? -1 : 1)
+}
+
+function writeBass({ ctx, phrase, barInPhrase, chordDegree, tonality, lastOfPhrase }: BarFrame, out: NoteEvent[]): void {
   const spec = ctx.preset.bass
   const drive = ctx.params.drives.bass
   const bass = phrase.bass
@@ -521,7 +596,11 @@ function writeBass({ ctx, phrase, chordDegree, tonality, lastOfPhrase }: BarFram
   const gate = densityGate(ctx.params.density)
   const tonic = tonicNear(tonality, 35)
   // Chords above the subdominant are voiced below the tonic to keep the bass low.
-  const rootDegree = chordDegree > 3 ? chordDegree - length : chordDegree
+  const lowRoot = (degree: number) => (degree > 3 ? degree - length : degree)
+  const rootDegree = lowRoot(chordDegree)
+  const role = phrase.harmony && VIBES[phrase.harmony.vibe].bass
+  // A figure keeps its shape: where the root would be too low, the whole figure moves up with it.
+  const lift = (root: number) => (role && role !== 'anchor' && degreeToMidi(tonality, root, tonic) < BASS_FLOOR ? 12 : 0)
 
   const played = bass.steps.map((_, i) => gate >= bass.thresholds[i])
   bass.steps.forEach((step, i) => {
@@ -531,8 +610,16 @@ function writeBass({ ctx, phrase, chordDegree, tonality, lastOfPhrase }: BarFram
     let degree = rootDegree + (turns ? bass.turnaround : bass.offsets[i])
     // Every loop returns to the tonic, so its last bass note is the one of the chord that leads there.
     if (turns && phrase.harmony) degree = snapToChord(bass.turnaround, chordDegree, tonality)
-    let midi = degreeToMidi(tonality, degree, tonic)
-    while (midi < 28) midi += 12
+    let shift = lift(rootDegree)
+    if (role === 'walk' && isLast && i > 0) {
+      const next = lowRoot(phrase.progression[(barInPhrase + 1) % phrase.progression.length])
+      degree = walkingStep(rootDegree, next)
+      shift = lift(next)
+    } else if (role && soursBass(tonality, rootDegree, degree)) {
+      degree = rootDegree
+    }
+    let midi = degreeToMidi(tonality, degree, tonic) + shift
+    while (midi < BASS_FLOOR) midi += 12
     while (midi > 55) midi -= 12
 
     let next = STEPS_PER_BAR
@@ -563,6 +650,7 @@ function writeLead({ ctx, phrase, barInPhrase, chordDegree, tonality }: BarFrame
   const tonic = tonicNear(tonality, spec.register)
   const motifBar = barInPhrase % 2
   const isAnswer = barInPhrase >= 2
+  const melody = phrase.harmony ? VIBES[phrase.harmony.vibe].melody : null
   // The quietest markets leave the second half of the phrase open.
   if (isAnswer && ctx.params.mood?.energyLevel === 0) return
 
@@ -570,13 +658,14 @@ function writeLead({ ctx, phrase, barInPhrase, chordDegree, tonality }: BarFrame
     if (Math.floor(note.step / STEPS_PER_BAR) !== motifBar) return
     const step = note.step % STEPS_PER_BAR
     const isLast = i === notes.length - 1
-    let degree = note.degree + (isAnswer && isLast ? answerShift : 0)
+    let degree = note.degree + (isAnswer && isLast ? answerShift : 0) + (melody?.climb[barInPhrase] ?? 0)
     // Strong beats and phrase endings land on a chord tone; weak beats may pass through any scale note.
     // Under the Mood Engine only short notes may pass: whatever is held, harmonized or rubs moves to the chord.
-    const exposed =
-      phrase.harmony !== null &&
-      (note.length >= HELD_STEPS || spec.harmony > 0 || rubsAgainstChord(degree, chordDegree, tonality))
+    // A free melody may also stay on other notes, as long as they don't rub.
+    const settles = melody !== null && melody.form !== 'free' && (note.length >= HELD_STEPS || spec.harmony > 0)
+    const exposed = settles || (melody !== null && rubsAgainstChord(degree, chordDegree, tonality))
     if (step % 4 === 0 || isLast || exposed) degree = snapToChord(degree, chordDegree, tonality)
+    while (melody && degreeToMidi(tonality, degree, tonic) > LEAD_CEILING) degree -= length
 
     out.push({ instrument: 'lead', step, midi: degreeToMidi(tonality, degree, tonic), velocity: note.velocity, length: note.length })
 
@@ -653,7 +742,7 @@ function writeAtmos({ ctx, phrase, barInPhrase, chordDegree, tonality }: BarFram
       planned
         ? planned[bar].voicing.join() === planned[bar - 1].voicing.join()
         : progression[bar] === progression[bar - 1]
-    if (barInPhrase > 0 && holds(barInPhrase)) {
+    if (barInPhrase > phrase.start && holds(barInPhrase)) {
       held.push(...voicing)
       return
     }

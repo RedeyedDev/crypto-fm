@@ -28,6 +28,8 @@ export interface AudioEngine {
   /** While playing, the change takes effect at the next bar line. */
   setPreset(preset: PresetDefinition, tonality: Tonality): void
   setTonality(tonality: Tonality): void
+  /** Replaces the melody at the next bar line. */
+  newHook(): void
   setMix(mix: MixState): void
   setMasterVolume(position: number): void
   /** Called ahead of time from the audio scheduler, for recording and MIDI output. */

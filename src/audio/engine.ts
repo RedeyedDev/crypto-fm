@@ -172,6 +172,10 @@ export class ToneEngine implements AudioEngine {
     this.sequencer.setTonality(tonality)
   }
 
+  newHook(): void {
+    this.sequencer.newHook()
+  }
+
   setMix(mix: MixState): void {
     this.mix = mix
     if (!this.graph) return

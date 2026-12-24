@@ -1,6 +1,7 @@
 import { expLerp, lerp } from '../lib/math'
 import { progressionForMood, tonalityFor } from './mood/harmony'
 import { EXPRESSION } from './mood/profiles'
+import { VIBES } from './mood/vibes'
 import type { PresetDefinition } from './presets/types'
 import type { Tonality } from './theory'
 import { LEVELS } from './types'
@@ -19,7 +20,7 @@ export function progressionFor(preset: PresetDefinition, tensionLevel: number): 
 /** The chords the music is heading for: chosen by the mood, or by tension while the Mood Engine is off. */
 export function currentProgression(preset: PresetDefinition, params: MusicParams): readonly number[] {
   const { mood, tensionLevel } = params
-  return mood ? progressionForMood(preset.mood, mood.emotion, mood.development) : progressionFor(preset, tensionLevel)
+  return mood ? progressionForMood(preset.mood, mood.emotion, mood.development, mood.vibe) : progressionFor(preset, tensionLevel)
 }
 
 /** The key and mode the music is heading for. */
@@ -28,8 +29,15 @@ export function currentTonality(preset: PresetDefinition, tonality: Tonality, pa
   return mood ? tonalityFor(preset.mood, tonality, mood.emotion, mood.followMode) : tonality
 }
 
-export function leadNoteCount(preset: PresetDefinition, level: number): number {
-  return Math.round(lerp(preset.lead.notes[0], preset.lead.notes[1], level / (LEVELS - 1)))
+/** The pattern an instrument really plays: a vibe can make it busier or calmer than its market data asks for. */
+export function playedLevel(id: InstrumentId, level: number, mood: MoodParams | null): number {
+  const shift = mood ? (VIBES[mood.vibe].levels[id] ?? 0) : 0
+  return Math.max(0, Math.min(LEVELS - 1, level + shift))
+}
+
+export function leadNoteCount(preset: PresetDefinition, level: number, mood: MoodParams | null): number {
+  const count = Math.round(lerp(preset.lead.notes[0], preset.lead.notes[1], level / (LEVELS - 1)))
+  return mood ? Math.min(VIBES[mood.vibe].melody.maxNotes, count) : count
 }
 
 /** A factor of the mood's expression, as far as the genre goes along with it. */
@@ -38,7 +46,7 @@ export const expressed = (preset: PresetDefinition, factor: number): number => 1
 /** Melodic span of the lead in scale steps. */
 export function leadSpan(preset: PresetDefinition, colorLevel: number, mood: MoodParams | null): number {
   const span = Math.round(lerp(preset.lead.range[0], preset.lead.range[1], colorLevel / 2))
-  return mood ? Math.max(2, Math.round(span * expressed(preset, EXPRESSION[mood.emotion].span))) : span
+  return mood ? Math.max(2, Math.round(span * expressed(preset, EXPRESSION[mood.emotion].span) * VIBES[mood.vibe].melody.span)) : span
 }
 
 /** The most energetic markets add an octave. */
@@ -84,11 +92,11 @@ export function describeInstrumentState(id: InstrumentId, preset: PresetDefiniti
   const fills = fillInterval(preset, drive.colorLevel, mood)
   switch (id) {
     case 'bass':
-      return `Up to ${preset.bass.rhythms[drive.level].length} notes per bar, ${{ '-1': 'falling', '0': 'level', '1': 'rising' }[drive.direction]}`
+      return `Up to ${preset.bass.rhythms[playedLevel(id, drive.level, mood)].length} notes per bar, ${{ '-1': 'falling', '0': 'level', '1': 'rising' }[drive.direction]}`
     case 'lead':
-      return `${leadNoteCount(preset, drive.level)} notes, range ${leadSpan(preset, drive.colorLevel, mood)} steps`
+      return `${leadNoteCount(preset, drive.level, mood)} notes, range ${leadSpan(preset, drive.colorLevel, mood)} steps`
     case 'arp':
-      return `Up to ${hits(preset.arp.gates[drive.level])} notes per bar, ${{ '-1': 'down', '0': 'up-down', '1': 'up' }[drive.direction]}, ${arpOctaves(preset, drive.colorLevel, mood)} oct`
+      return `Up to ${hits(preset.arp.gates[playedLevel(id, drive.level, mood)])} notes per bar, ${{ '-1': 'down', '0': 'up-down', '1': 'up' }[drive.direction]}, ${arpOctaves(preset, drive.colorLevel, mood)} oct`
     case 'perc':
       return `Intensity ${drive.level + 1} of ${LEVELS}${drive.level >= preset.drums.clapFromLevel ? ', backbeat' : ''}${fills === null ? '' : mood ? `, ${describeFills(fills)}` : ', fills'}`
     case 'hats':

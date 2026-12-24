@@ -1,4 +1,4 @@
-import type { ScaleId } from '../theory'
+import type { ModeId } from '../theory'
 import type { EmotionId } from './emotions'
 
 /**
@@ -13,7 +13,7 @@ export interface MoodProfile {
    * Parallel modes on the tonic of the station. Neighbours differ by one or two notes,
    * so a change always finds chords that belong to both.
    */
-  modes: Record<EmotionId, ScaleId>
+  modes: Record<EmotionId, ModeId>
   /**
    * Chord roots per bar: one loop of four bars, from simple to developed. It starts on the
    * tonic and ends on a chord that pulls back to it. The slow window decides how far it develops.

@@ -11,6 +11,7 @@ import { SignalField } from './SignalField'
 import { StationDial } from './StationDial'
 import { useStationController } from './stationContext'
 import { useHeardMood } from './useMood'
+import { VibeDial } from './VibeDial'
 
 const KEY_OPTIONS = NOTE_NAMES.map((name, value) => ({ value, label: name.replace('#', '♯') }))
 const SCALE_OPTIONS = SCALE_IDS.map((value) => ({ value, label: SCALE_LABELS[value] }))
@@ -19,6 +20,7 @@ export function StudioView() {
   return (
     <main className="flex-1">
       <StationDial />
+      <VibeDial />
       <div className="grid border-b border-line rack:grid-cols-[26rem_minmax(0,1fr)]">
         <div className="flex flex-col justify-between gap-4 px-4 py-4 rack:px-6">
           <Tempo />

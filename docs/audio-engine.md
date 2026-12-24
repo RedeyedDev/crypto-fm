@@ -19,6 +19,7 @@ What the listener experiences is in the README: "How the market plays the music"
 | How notes are written | `src/music/composer.ts`: `create*` per phrase, `write*` per bar | `composer.test.ts` |
 | Which market number drives which parameter, and how fast | `update` in `src/music/mapper.ts` | `mapper.test.ts` |
 | Melody under the Mood Engine | `createHook` and `writeLead` in `src/music/composer.ts` | `composer.test.ts` |
+| Chord loops, melody, bass and balance of a vibe | `VIBES` in `src/music/mood/vibes.ts` | `mood.test.ts`, `composer.test.ts` "vibes" |
 | Harmony, melody and dynamics of a mood, all genres | `EXPRESSION` in `src/music/mood/profiles.ts` | `mood.test.ts` |
 | Modes and chords of a mood, one genre | `mood` in the preset | `mood.test.ts` |
 | Transitions between moods, voice leading, which sevenths and ninths fit a chord | `src/music/mood/harmony.ts` | `mood.test.ts` |
@@ -58,6 +59,8 @@ Tone transport ── every sixteenth ──► ToneEngine.tick() ──► Sequ
 | Filter, treble, reverb, panning, fading of a stale coin | next beat, gliding over one beat (`applyContinuous`) |
 | Density, note velocities, silence of a stale instrument (`presence` below 0.05) | next bar |
 | Preset, key, scale | next bar, with a fresh phrase |
+| Vibe | next bar: the phrase is written again from there and continues the harmony before it (`Sequencer.nextPhrase`) |
+| New hook | next bar, only the melody (`withNewMelody`) |
 | Pattern choices (`level`, `direction`, `colorLevel`), tension, mood | next 4-bar phrase |
 
 A preset loaded during playback waits in `pending` with its sounds already built. At the bar line the old rack fades out, rings for `TAIL_SEC` and is disposed.
@@ -100,7 +103,7 @@ All types are in `src/music/types.ts`, with comments. The essentials:
 |---|---|---|---|---|
 | `perc` | HYPE | number of hits, backbeat from `clapFromLevel`, length of rolls | 1 adds syncopated kicks | fills |
 | `hats` | DOGE | grid, rolls from level 3 | −1 moves accents to the downbeat | open hats from 1, stronger accents |
-| `bass` | BTC | rhythm, more daring intervals (Mood Engine on: only root, fifth and octave) | line rises or falls | 2 adds an octave jump |
+| `bass` | BTC | rhythm, more daring intervals (Mood Engine on: what the vibe allows, `bassPool`) | line rises or falls | 2 adds an octave jump |
 | `lead` | ETH | notes per two-bar motif | contour | melodic range |
 | `arp` | SOL | gate grid | up, up-down, down | octaves |
 | `atmos` | whole market | number of stabs; pads ignore it | – | – |
@@ -109,9 +112,11 @@ All types are in `src/music/types.ts`, with comments. The essentials:
 
 ### Mood Engine on or off
 
-With it on, `planHarmony` chooses mode, chords and voicings per phrase, `EXPRESSION` shapes melody and dynamics, `moodTone` the timbre, and Energy takes a share of density and pattern levels and sets the tempo. The genre decides how far this goes (`mood.expression`). Rhythms and sounds always come from the preset.
+With it on, `planHarmony` chooses mode, chords and voicings per phrase, `EXPRESSION` shapes melody and dynamics, `moodTone` the timbre, and Energy takes a share of density and pattern levels and sets the tempo. The genre decides how far this goes (`mood.expression`). Drums and sounds always come from the preset.
 
-With it on, the random streams are keyed by section instead of phrase, so bass, arpeggio and drums return with the same pattern for 16 bars. The lead has a second stream for the third phrase (A A B A), except in Neutral. `createHook` always draws all notes of the hook and then plays the most important ones, so `level` never changes the tune. Keep the number of `rng` calls there independent of the market.
+The **vibe** is a setting of the Mood Engine that travels like `followMode`: `MoodSettings` → `MoodParams` → `PhraseHarmony.vibe`. While a phrase plays, read it from the phrase, not from the parameters, because those may already hold the next one. Pop has no values of its own and leaves everything as the genre and `EXPRESSION` say. A vibe can shift the level of a pattern; always go through `playedLevel` and `leadNoteCount`, so that labels and log agree with the music.
+
+With it on, the random streams are keyed by section instead of phrase, so bass, arpeggio and drums return with the same pattern for 16 bars. The lead has a second stream for the third phrase (A A B A), except in Neutral, and one per phrase in Weird. New hook adds a counter to its seed (`ComposeContext.hook`). `createHook` always draws all notes of the hook and then plays the most important ones, so `level` never changes the tune. Keep the number of `rng` calls there independent of the market.
 
 With it off, the output must be note for note what it was before the engine existed. A test checks this with a fingerprint per preset.
 
@@ -139,6 +144,8 @@ With it off, the output must be note for note what it was before the engine exis
 **A new sound parameter that follows mood or energy.** Add it to `MoodTone`, calculate it in `moodTone`, give it a neutral value in `plainTone`, and apply it in `InstrumentRack.setTone` or `ToneEngine.applyContinuous`.
 
 **A new genre.** Copy a preset file, add the ID to `PresetId` and the preset to `PRESETS` in `src/music/presets/index.ts`. Give every state in `mood.modes` a seven-note scale that shares a chord with its neighbours, and three chord loops that start on the tonic, end elsewhere and avoid diminished and augmented chords. The tests with the list of presets, the number five and the fingerprints need the new entry, and the README its tables. The genre dial sorts itself by tempo; check that it still fits on a phone.
+
+**A new vibe.** Add the ID to `VIBE_IDS` and an entry to `VIBES`. The loops need every `ModeId`, start on the tonic, end elsewhere and avoid diminished chords. If a melody or a bass needs more than the existing fields, extend `VibeMelody` or `BassRole`. The knob in `src/ui/VibeDial.tsx` places its positions by itself; check that the labels still fit on a phone.
 
 **A new drum sound.** Extend `DrumSound` and `DRUM_MIDI`, `DrumKitSpec`, all presets, and `drums` in the rack. The type checker finds these. It does not find the two loops in the `InstrumentRack` constructor that connect drums to their bus (forgotten there, the sound stays silent) and `DRUM_ROWS` in `src/ui/PatternLane.tsx`.
 

@@ -3,7 +3,7 @@ import { makeMood, makeSentiment } from '../../test/fixtures'
 import type { SentimentOverride } from '../../test/fixtures'
 import { PRESETS, getPreset } from '../presets'
 import { SCALE_IDS, degreeToMidi, isInScale } from '../theory'
-import type { ScaleId } from '../theory'
+import type { ModeId, ScaleId } from '../theory'
 import { EMOTIONS, classifyMood, emotionIndex, nextEmotion } from './emotions'
 import type { EmotionId } from './emotions'
 import { DEFAULT_MOOD_CONFIG, DEFAULT_MOOD_SETTINGS, MoodEngine } from './engine'
@@ -12,6 +12,7 @@ import { fittingSteps, pivotDegrees, planHarmony, tonalityFor, voiceChord } from
 import type { PhraseHarmony } from './harmony'
 import { DEVELOPMENT_LEVELS } from './profiles'
 import { moodTone, plainTone } from './tone'
+import { VIBES, VIBE_IDS } from './vibes'
 
 const TICK = 500
 
@@ -190,6 +191,27 @@ describe('mood profiles', () => {
   it.each(PRESETS)('$name can lead to every neighbouring state through common chords', ({ mood }) => {
     for (let i = 1; i < EMOTIONS.length; i++) {
       expect(pivotDegrees(mood.modes[EMOTIONS[i - 1]], mood.modes[EMOTIONS[i]]).length).toBeGreaterThan(0)
+    }
+  })
+})
+
+describe('vibes', () => {
+  it('has loops of major and minor chords for every mode, from the tonic and back to it', () => {
+    for (const id of VIBE_IDS) {
+      for (const [scale, loops] of Object.entries(VIBES[id].loops ?? {}) as [ModeId, number[][]][]) {
+        expect(loops).toHaveLength(DEVELOPMENT_LEVELS)
+        expect(new Set(loops.map(String)).size).toBe(DEVELOPMENT_LEVELS)
+        for (const loop of loops) {
+          expect(loop).toHaveLength(4)
+          expect(loop[0]).toBe(0)
+          expect(loop[3], `${id} ${scale} ${loop}`).not.toBe(0)
+          for (const degree of loop) {
+            const tonality = { root: 0, scale }
+            const fifth = degreeToMidi(tonality, degree + 4, 0) - degreeToMidi(tonality, degree, 0)
+            expect(fifth, `${id} ${scale} ${degree}`).toBe(7)
+          }
+        }
+      }
     }
   })
 })

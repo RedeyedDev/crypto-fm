@@ -261,6 +261,36 @@ test('feels the market: shows the mood, its sources and its history', async ({ p
   expect(errors).toEqual([])
 })
 
+test('turns the vibe and asks for a new hook while playing', async ({ page }) => {
+  const errors = collectErrors(page)
+  await mockExchanges(page)
+  await page.goto('/')
+  const vibe = page.getByRole('region', { name: 'Vibe' })
+  const option = (name: string) => vibe.getByRole('radio', { name, exact: true })
+  await expect(option('Pop')).toBeChecked()
+  await expect(button(page, 'New hook')).toBeDisabled()
+  await startSimulation(page)
+
+  await option('Epic').click()
+  await expect(option('Epic')).toBeChecked()
+  await expect(vibe.getByTestId('vibe-line')).toHaveText('Big plain chords and long notes that climb', { timeout: 10_000 })
+  await option('Epic').press('ArrowLeft')
+  await expect(option('Soul')).toBeChecked()
+  // The knob itself: its last position is on the lower right.
+  const knob = vibe.locator('svg')
+  const { width, height } = (await knob.boundingBox())!
+  await knob.click({ position: { x: width * 0.95, y: height * 0.55 } })
+  await expect(option('Weird')).toBeChecked()
+
+  await button(page, 'New hook').click()
+  await button(page, 'Studio').click()
+  await expect(option('Weird')).toBeChecked()
+  await expect.poll(() => level(page, 'bass'), { timeout: 10_000 }).toBeGreaterThan(0.02)
+  await button(page, 'Mood Engine').click()
+  await expect(vibe).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
 test('calculates the mood from trades alone when the order books cannot be loaded', async ({ page }) => {
   await mockExchanges(page)
   await page.route(/\/api\/v3\/depth/, (route) => route.abort())

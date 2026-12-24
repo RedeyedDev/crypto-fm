@@ -249,6 +249,31 @@ describe('Station', () => {
       expect(s.engine.params.mood).toBeNull()
     })
 
+    it('takes the vibe from the listener into the music and keeps it across genres', async () => {
+      s.station.setMode('simulation')
+      s.station.setMood({ vibe: 'soul' })
+      vi.advanceTimersByTime(1_000)
+      expect(s.engine.params.mood?.vibe).toBe('soul')
+      s.station.setPreset('deepHouse')
+      vi.advanceTimersByTime(1_000)
+      expect(s.engine.params.mood?.vibe).toBe('soul')
+      await s.station.play()
+      s.engine.advance(16)
+      expect(state().pattern?.harmony?.vibe).toBe('soul')
+    })
+
+    it('replaces the hook only while there is one to hear', async () => {
+      const newHook = vi.spyOn(s.engine, 'newHook')
+      s.station.newHook()
+      await s.station.play()
+      s.station.setMood({ enabled: false })
+      s.station.newHook()
+      expect(newHook).not.toHaveBeenCalled()
+      s.station.setMood({ enabled: true })
+      s.station.newHook()
+      expect(newHook).toHaveBeenCalledTimes(1)
+    })
+
     it('hands the scale to the listener when one is chosen, but not for a new key', () => {
       s.station.setTonality({ ...state().tonality, root: 4 })
       expect(state().mood.followMode).toBe(true)

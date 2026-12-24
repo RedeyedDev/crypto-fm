@@ -2,7 +2,7 @@
 
 # Crypto FM
 
-A generative electronic music station played by the cryptocurrency market. Live trades in BTC, ETH, SOL, HYPE and DOGE steer a bassline, a lead, an arpeggiator, percussion and hi-hats in real time. The mood of the whole market, from Despair to Euphoria, sets the harmony.
+A generative electronic music station played by the cryptocurrency market. Live trades in BTC, ETH, SOL, HYPE and DOGE steer a bassline, a lead, an arpeggiator, percussion and hi-hats in real time. The mood of the whole market, from Despair to Euphoria, sets the harmony, and the listener chooses the vibe, from Pop to Weird.
 
 Don't watch the market. Feel it.
 
@@ -166,6 +166,22 @@ Every genre has its own modes, chord progressions and strength of expression (`m
 **Chord loops.** Every state of a genre has three loops of four bars, from simple to developed, made of major and minor chords only. A loop starts on the tonic and ends on a chord that pulls back to it, for example i–VI–III–VII (Cyberpunk, Melancholy), i–III–v–IV (Deep House, Neutral) or I–V–vi–IV (Minimal Techno, Euphoria). Sevenths and ninths are added only where they fit the chord.
 
 **Hook.** The melody is a one-bar figure that repeats while the chords change below it, and bends to each of them. A section of 16 bars has the form A A B A; in Neutral the hook stays the same throughout. Bassline, arpeggio and drums keep their pattern for the whole section, as long as the market does not ask for another one. The bass stays on root, fifth and octave, so the chords are easy to follow.
+
+### Vibe
+
+The genre decides about sounds and drums, the market about the mood. The knob under the genre dial decides how catchy or strange the composition is:
+
+| Vibe | Chords | Melody | Bass |
+|---|---|---|---|
+| Pop | The loops of the genre | A hook in every bar | Root, fifth and octave |
+| Underground | Two chords, long tonic | Up to three low notes, then a bar of silence | A busier riff with minor sevenths, louder than the rest |
+| Soul | Sevenths and ninths, moving in fourths and fifths | Lower, with longer notes; those on the beat come a sixteenth late | Walks: the last note of a bar steps towards the next chord |
+| Epic | Plain triads | Few long notes that climb through the phrase | Pulses in octaves |
+| Weird | Stacked fourths, unexpected turns | A new two-bar line in every phrase | Everything the genre knows |
+
+Pop is the default, and what this chapter describes. The other vibes have chord loops for every mode (`src/music/mood/vibes.ts`), so the mood still sets the mode: Underground in Euphoria is brighter than in Despair. Drums never change with the vibe.
+
+**New hook** replaces the melody and nothing else. The knob and the button are heard from the next bar on. Both belong to the Mood Engine and disappear when it is switched off.
 | Cyberpunk | Phrygian | Minor | Dorian | Mixolydian | Lydian |
 
 **Transitions.** All modes of a station share one tonic. A new mood waits for the next phrase. That phrase begins in the old mode and moves to the new one through chords that belong to both, and the phrase after it opens on the tonic. One phrase crosses at most two states. Chord voices move as little as possible, common notes stay where they are, and no note rings into a mode it does not belong to. Filter, treble, reverb and tempo glide.
@@ -178,18 +194,19 @@ In Simulation, Studio offers market situations that always unfold in the same wa
 
 ### Settings
 
-Studio has the sensitivities for mood and energy (×0 to ×2). Everything else is in three files:
+Studio has the sensitivities for mood and energy (×0 to ×2). Everything else is in four files:
 
 | File | Contents |
 |---|---|
 | `src/market/sentiment/config.ts` | Weights of signals and coins, window lengths, smoothing, warm-up, what is normal for each coin, limits for stale books |
 | `src/music/mood/engine.ts` | Hysteresis, confirmation and minimum times, bursts, development |
 | `src/music/mood/profiles.ts` | Chords, melody and dynamics of each state |
+| `src/music/mood/vibes.ts` | Chord loops, melody, bass and balance of each vibe |
 
 ### Musical rules
 
-- Music is written in 4-bar phrases, four to a section. Pattern choices change at phrase boundaries; density and velocity follow from bar to bar.
-- Every pitch is built from degrees of the scale in use, chosen by the mood or by hand. Melody notes on strong beats and at phrase ends land on chord tones. With the Mood Engine on, so do all that are held for an eighth or longer or would rub against the chord.
+- Music is written in 4-bar phrases, four to a section. Pattern choices change at phrase boundaries; density and velocity follow from bar to bar. What the listener changes by hand is heard on the next bar.
+- Every pitch is built from degrees of the scale in use, chosen by the mood or by hand. Melody notes on strong beats and at phrase ends land on chord tones. With the Mood Engine on, so do all that are held for an eighth or longer or would rub against the chord. Only Weird lets long notes stay outside the chord.
 - Optional notes have fixed thresholds. A busier market adds notes in a stable order instead of reshuffling the pattern.
 - Random choices come from a seeded generator. The seed is derived from the prices at the moment Play is pressed.
 - A pattern choice is held for at least 6 s, with hysteresis at the boundaries.
@@ -210,7 +227,7 @@ Studio has the sensitivities for mood and energy (×0 to ×2). Everything else i
 | Dark Techno | 125–138 | D phrygian |
 | Cyberpunk | 90–115 | F♯ minor |
 
-A preset is a data file in `src/music/presets/` with its own patterns, harmony, sounds, effects and sensitivities. Loading one also loads its key and sensitivities. While **Follow mood** is on, only the tonic of that key counts, because the mood chooses the scale. While music plays, the change happens on the next bar line.
+A preset is a data file in `src/music/presets/` with its own patterns, harmony, sounds, effects and sensitivities. Loading one also loads its key and sensitivities; the vibe stays. While **Follow mood** is on, only the tonic of that key counts, because the mood chooses the scale. While music plays, the change happens on the next bar line.
 
 ## Sponsors
 
@@ -260,7 +277,7 @@ market/providers ─ trades, books ─► market/normalize ─ snapshot ─► m
 | Folder | Responsibility |
 |---|---|
 | `src/market/` | Venue connections, simulation, metrics. Knows nothing about music. `sentiment/` turns trades and books into Mood and Energy. |
-| `src/music/` | Theory, presets, market-to-music mapping, composer. Pure functions and small state machines, no audio and no clock. `mood/` holds the states, the transitions and the harmony. |
+| `src/music/` | Theory, presets, market-to-music mapping, composer. Pure functions and small state machines, no audio and no clock. `mood/` holds the states, the transitions, the harmony and the vibes. |
 | `src/audio/` | Step sequencer, mixer rules, Tone.js voices and effects. |
 | `src/recording/` | Takes, MIDI file writer, WAV encoder, Web MIDI output. |
 | `src/store/` | Application state (Zustand), data only. |

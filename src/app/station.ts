@@ -157,6 +157,12 @@ export class Station {
     })
   }
 
+  /** Another melody from the next bar on. Only the music under the Mood Engine has a hook to replace. */
+  newHook(): void {
+    const { playback, mood } = useStation.getState()
+    if (playback === 'playing' && mood.enabled) this.engine.newHook()
+  }
+
   /** Mood and Energy by hand, or null to follow the data again. Refused outside Simulation. */
   setMoodOverride(override: { mood: number; energy: number } | null): void {
     const { mode, mood } = useStation.getState()

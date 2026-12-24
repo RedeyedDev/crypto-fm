@@ -5,9 +5,12 @@ import { makeMood, makeParams } from '../test/fixtures'
 import type { ParamsOverride } from '../test/fixtures'
 import { composeBar, createPhrase, euclid } from './composer'
 import type { ComposeContext } from './composer'
+import { describeInstrumentState } from './derive'
 import { EMOTIONS } from './mood/emotions'
 import type { EmotionId } from './mood/emotions'
 import type { PhraseHarmony } from './mood/harmony'
+import { VIBE_IDS } from './mood/vibes'
+import type { VibeId } from './mood/vibes'
 import { PRESETS, getPreset } from './presets'
 import type { PresetDefinition } from './presets'
 import { SCALE_IDS, degreeToMidi, isInScale } from './theory'
@@ -546,6 +549,98 @@ describe('music under the Mood Engine', () => {
   it('makes the same decisions for the same input', () => {
     for (const preset of PRESETS) {
       expect(journey(preset, EVERYTHING, MARKET_STATES[2], 9)).toEqual(journey(preset, EVERYTHING, MARKET_STATES[2], 9))
+    }
+  })
+})
+
+describe('vibes', () => {
+  const inVibe = (vibe: VibeId, more: Partial<ReturnType<typeof makeMood>> = {}) => ({ vibe, ...more }) as never
+  const line = (patterns: BarPattern[], id: InstrumentId) => patterns.map((pattern) => notesOf([pattern], id).map((e) => [e.step, e.midi]))
+
+  it('keeps every vibe in the scale of its bar and in range, whatever the market does', () => {
+    for (const preset of PRESETS) {
+      for (const vibe of VIBE_IDS) {
+        for (const state of MARKET_STATES) {
+          for (const pattern of journey(preset, EVERYTHING, { ...state, mood: inVibe(vibe, { energyLevel: 4, surge: 1 }) }, 3)) {
+            for (const event of pattern.events) {
+              if (event.drum) continue
+              const where = `${preset.id} ${vibe} ${event.instrument} bar ${pattern.bar}`
+              expect(isInScale(event.midi, pattern.tonality), where).toBe(true)
+              expect(event.midi, where).toBeGreaterThanOrEqual(24)
+              expect(event.midi, where).toBeLessThanOrEqual(event.instrument === 'bass' ? 55 : 100)
+              expect(event.step).toBeLessThan(STEPS_PER_BAR)
+              expect(event.length).toBeGreaterThan(0)
+              expect(event.velocity).toBeLessThanOrEqual(1)
+            }
+          }
+        }
+      }
+    }
+  })
+
+  it('changes chords, melody and bass, but never the drums', () => {
+    for (const preset of PRESETS) {
+      for (const emotion of EMOTIONS) {
+        const play = (vibe: VibeId) => journey(preset, [emotion, emotion], { density: 1, allDrives: { level: 3 }, mood: inVibe(vibe) })
+        const all = VIBE_IDS.map(play)
+        for (const id of ['atmos', 'lead', 'bass'] as const) {
+          const versions = new Set(all.map((bars) => JSON.stringify(line(bars, id))))
+          // Ambient's bass has one or two notes per bar, so two vibes may agree there.
+          expect(versions.size, `${preset.id} ${emotion} ${id}`).toBeGreaterThanOrEqual(id === 'bass' ? 3 : 5)
+        }
+        for (const id of ['perc', 'hats'] as const) {
+          for (const bars of all) expect(notesOf(bars, id)).toEqual(notesOf(all[0], id))
+        }
+      }
+    }
+  })
+
+  it('gives every vibe the melody and the bass it promises', () => {
+    const bars = (vibe: VibeId, emotion: EmotionId = 'neutral', seed = 1) =>
+      journey(getPreset('cyberpunk'), [emotion], { density: 1, allDrives: { level: 3 }, mood: inVibe(vibe) }, seed)
+    const lead = (pattern: BarPattern) => notesOf([pattern], 'lead')
+
+    // Underground: a few notes, then a bar of silence.
+    const underground = bars('underground')
+    expect(underground.map((bar) => lead(bar).length)).toEqual([3, 0, 3, 0])
+
+    // Epic: the last bar of a phrase is higher than the first, and the bass jumps in octaves.
+    const rise = [1, 2, 3, 4, 5, 6].map((seed) => {
+      const epic = bars('epic', 'neutral', seed)
+      return mean(lead(epic[3]).map((e) => e.midi)) - mean(lead(epic[0]).map((e) => e.midi))
+    })
+    expect(mean(rise)).toBeGreaterThan(3)
+    for (const bar of bars('epic').slice(0, 3)) {
+      const [first, second] = notesOf([bar], 'bass')
+      expect(second.midi - first.midi).toBe(12)
+    }
+
+    // Soul: nothing on the beat, and the bass arrives at the next chord by step.
+    const soul = bars('soul')
+    for (const bar of soul) for (const { step } of lead(bar)) expect(step % 4).not.toBe(0)
+    for (const [i, bar] of soul.slice(0, 3).entries()) {
+      const last = notesOf([bar], 'bass').at(-1)!
+      expect(Math.abs(notesOf([soul[i + 1]], 'bass')[0].midi - last.midi)).toBeLessThanOrEqual(2)
+    }
+
+    // Weird: every phrase has a melody of its own, even in Neutral.
+    const weird = journey(getPreset('cyberpunk'), ['neutral', 'neutral'], { mood: inVibe('weird') })
+    expect(line(weird.slice(4), 'lead')).not.toEqual(line(weird.slice(0, 4), 'lead'))
+  })
+
+  it('says on the labels what it plays', () => {
+    for (const preset of PRESETS) {
+      for (const vibe of VIBE_IDS) {
+        for (const level of [0, 2, 4]) {
+          const ctx = context(preset, { density: 1, allDrives: { level }, mood: makeMood({ vibe }) })
+          const phrase = createPhrase(ctx, 0)
+          const bar = [composeBar(ctx, phrase, 0)]
+          const number = (id: InstrumentId) => Number(/\d+/.exec(describeInstrumentState(id, preset, ctx.params))![0])
+          expect(phrase.lead.notes.length, `${preset.id} ${vibe} lead ${level}`).toBe(number('lead'))
+          expect(notesOf(bar, 'bass').length, `${preset.id} ${vibe} bass ${level}`).toBe(number('bass'))
+          expect(notesOf(bar, 'arp').length, `${preset.id} ${vibe} arp ${level}`).toBe(number('arp'))
+        }
+      }
     }
   })
 })

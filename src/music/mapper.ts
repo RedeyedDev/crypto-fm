@@ -9,6 +9,7 @@ import {
   filterCutoff,
   leadNoteCount,
   leadSpan,
+  playedLevel,
   openHatsEnabled,
   fillInterval,
   progressionFor,
@@ -499,7 +500,7 @@ export class MarketMapper {
       const { from, to } = change.emotion
       const up = emotionIndex(to) > emotionIndex(from)
       const mode = mood?.followMode === false ? 'scale kept' : SCALE_LABELS[preset.mood.modes[to]]
-      const chords = describeProgression(progressionForMood(preset.mood, to, params.development))
+      const chords = describeProgression(progressionForMood(preset.mood, to, params.development, params.vibe))
       push(
         manual ? 'mood set by hand' : causeOfMood(to, up),
         formatMood(report.mood),
@@ -510,7 +511,7 @@ export class MarketMapper {
       )
     } else if (change.development) {
       const deeper = change.development.to > change.development.from
-      const chords = describeProgression(progressionForMood(preset.mood, params.emotion, params.development))
+      const chords = describeProgression(progressionForMood(preset.mood, params.emotion, params.development, params.vibe))
       push('15-minute trend', formatMood(report.mood), deeper, 'Harmony', `${deeper ? 'develops' : 'settles'} · chords ${chords}`, 'next phrase')
     }
     if (change.energyLevel) {
@@ -598,7 +599,7 @@ export class MarketMapper {
       case 'bass': {
         const momentum = formatBps(raw.momentumBps)
         if (levelChanged) {
-          const notes = preset.bass.rhythms[after.level].length
+          const notes = preset.bass.rhythms[playedLevel(id, after.level, mood)].length
           pushBlend('energy', 'momentum', momentum, after.bias, levelUp, `bassline variation ${tag} · up to ${notes} notes per bar`)
         }
         if (directionChanged) {
@@ -612,7 +613,7 @@ export class MarketMapper {
       case 'lead': {
         const change = formatBps(raw.priceChangeBps)
         if (levelChanged) {
-          pushBlend('energy', 'price change', change, after.bias, levelUp, `melody ${leadNoteCount(preset, after.level)} notes per motif`)
+          pushBlend('energy', 'price change', change, after.bias, levelUp, `melody ${leadNoteCount(preset, after.level, mood)} notes per motif`)
         }
         if (directionChanged) {
           pushBlend('bias', 'price change', change, after.bias, after.direction > before.direction, `melody contour ${CONTOUR[after.direction]}`)
@@ -625,7 +626,7 @@ export class MarketMapper {
       }
       case 'arp': {
         if (levelChanged) {
-          const notes = preset.arp.gates[after.level].filter((g) => g > 0).length
+          const notes = preset.arp.gates[playedLevel(id, after.level, mood)].filter((g) => g > 0).length
           pushBlend('energy', 'volatility', formatBps(raw.volatilityBps, false), after.energy, levelUp, `arpeggiator rate ${tag} · up to ${notes} notes per bar`)
         }
         if (directionChanged) {

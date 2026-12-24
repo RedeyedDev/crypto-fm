@@ -59,6 +59,9 @@ export class FakeEngine implements AudioEngine {
     this.tonality = tonality
     this.sequencer.setTonality(tonality)
   }
+  newHook(): void {
+    this.sequencer.newHook()
+  }
   setMix(mix: MixState): void {
     this.mix = mix
   }

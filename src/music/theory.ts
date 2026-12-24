@@ -18,6 +18,9 @@ export const SCALES = {
 
 export type ScaleId = keyof typeof SCALES
 
+/** The scales a mood or a vibe can write chords in: seven notes with a stable tonic chord. */
+export type ModeId = Exclude<ScaleId, 'locrian' | 'minorPentatonic' | 'majorPentatonic'>
+
 export const SCALE_IDS = Object.keys(SCALES) as ScaleId[]
 
 export const SCALE_LABELS: Record<ScaleId, string> = {

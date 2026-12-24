@@ -16,6 +16,7 @@ import { StationDial } from './StationDial'
 import { useStationController } from './stationContext'
 import { prefersReducedMotion, useFrameLoop } from './useFrameLoop'
 import { useHeardMood } from './useMood'
+import { VibeDial } from './VibeDial'
 
 export function ListenView() {
   return (
@@ -29,12 +30,13 @@ export function ListenView() {
           <MoodMeter className="mt-3 lg:mt-4" />
         </div>
       </div>
-      <div className="relative mt-5 flex min-h-44 flex-1 basis-0">
+      <div className="relative mt-5 flex min-h-44 lg:mt-2 flex-1 basis-0">
         <SignalField className="absolute inset-0 size-full px-4 rack:px-6" />
         <OffAirSponsor />
       </div>
-      <div className="mt-4">
+      <div className="mt-4 lg:mt-2">
         <StationDial />
+        <VibeDial />
       </div>
       <section aria-label="The five coins playing" className="grid md:grid-cols-5">
         {ASSETS.map((asset) => (
@@ -75,7 +77,7 @@ function Player({ asset }: { asset: AssetId }) {
     <div
       role="group"
       aria-label={`${asset} plays ${INSTRUMENT_LABELS[id]}`}
-      className="grid grid-cols-[5.5rem_minmax(0,1fr)_5.5rem] items-center gap-x-3 border-b border-line px-4 py-1.5 last:border-b-0 md:block md:border-b-0 md:border-l md:px-3 md:py-3 md:first:border-l-0 rack:first:pl-6 rack:last:pr-6"
+      className="grid grid-cols-[5.5rem_minmax(0,1fr)_5.5rem] items-center gap-x-3 border-b border-line px-4 py-1.5 last:border-b-0 md:block md:border-b-0 md:border-l md:px-3 md:py-3 lg:py-2 md:first:border-l-0 rack:first:pl-6 rack:last:pr-6"
     >
       <div className="md:flex md:h-8 md:items-end md:justify-between">
         <Ticker id={id} text={asset} />

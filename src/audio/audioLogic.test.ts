@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { PRESETS, getPreset } from '../music/presets'
 import { INSTRUMENTS, STEPS_PER_BAR } from '../music/types'
+import type { BarPattern } from '../music/types'
 import { EMOTIONS } from '../music/mood/emotions'
+import { VIBE_IDS } from '../music/mood/vibes'
+import type { VibeId } from '../music/mood/vibes'
 import { makeMood, makeParams } from '../test/fixtures'
 import { LIMITER_THRESHOLD_DB, MAX_GAIN, OUTPUT_CEILING, channelGains, defaultMix, faderToGain, panPosition, softClip } from './mixer'
 import type { MixState } from './mixer'
@@ -110,19 +113,20 @@ describe('output ceiling', () => {
 
 describe('polyphony', () => {
   /** Most voices sounding at once, counting release tails, over a range of market states and seeds. */
-  function voicesNeeded(presetIndex: number, id: 'lead' | 'arp' | 'atmos', moods = false): number {
+  function voicesNeeded(presetIndex: number, id: 'lead' | 'arp' | 'atmos', moods: VibeId | null = null): number {
     const preset = PRESETS[presetIndex]
     const { release } = preset.sound[id].envelope
     let most = 0
     for (const bpm of preset.bpmRange) {
-      for (const tensionLevel of [0, 1, 2, 3]) {
-        for (const seed of [1, 2, 3, 4]) {
+      // The richest chords and two seeds are enough for the vibes: they differ in the loops.
+      for (const tensionLevel of moods && moods !== 'pop' ? [3] : [0, 1, 2, 3]) {
+        for (const seed of moods && moods !== 'pop' ? [1, 2] : [1, 2, 3, 4]) {
           const params = makeParams({ bpm, density: 1, tensionLevel, allDrives: { level: 4, energy: 1, colorLevel: 2 } })
           const s = new Sequencer({ preset, tonality: preset.tonality, params, seed })
           const stepSec = 15 / bpm
           const frames = moods
             ? EMOTIONS.flatMap((emotion) => {
-                s.setParams({ ...params, mood: makeMood({ emotion, surge: 1, energyLevel: 4, development: 2 }) })
+                s.setParams({ ...params, mood: makeMood({ emotion, surge: 1, energyLevel: 4, development: 2, vibe: moods }) })
                 return run(s, STEPS_PER_BAR * 8)
               })
             : run(s, STEPS_PER_BAR * 12)
@@ -146,10 +150,11 @@ describe('polyphony', () => {
     }
   })
 
-  it.each(PRESETS.map((p, i) => [p.name, i] as const))('%s has enough voices for every mood and the changes between them', (_name, i) => {
+  it.each(PRESETS.map((p, i) => [p.name, i] as const))('%s has enough voices for every mood and vibe and the changes between them', (_name, i) => {
     for (const id of ['lead', 'arp', 'atmos'] as const) {
       const { polyphony } = PRESETS[i].sound[id]
-      if (polyphony > 1) expect(polyphony, id).toBeGreaterThanOrEqual(voicesNeeded(i, id, true))
+      if (polyphony === 1) continue
+      for (const vibe of VIBE_IDS) expect(polyphony, `${id} ${vibe}`).toBeGreaterThanOrEqual(voicesNeeded(i, id, vibe))
     }
   })
 })
@@ -249,6 +254,56 @@ describe('Sequencer', () => {
     const kicks = frames.flatMap((f) => f.events).filter((e) => e.drum === 'kick')
     expect(kicks.length).toBeLessThan(4)
     expect(frames[0].pattern?.bar).toBe(1)
+  })
+
+  describe('changes by the listener', () => {
+    const feel = (s: Sequencer, mood: Parameters<typeof makeMood>[0]) => s.setParams(makeParams({ density: 1, mood: makeMood(mood) }))
+    const patterns = (s: Sequencer, bars: number) => run(s, STEPS_PER_BAR * bars).flatMap((f) => f.pattern ?? [])
+    const notes = (pattern: BarPattern, lead: boolean) => pattern.events.filter((e) => (e.instrument === 'lead') === lead)
+
+    it('brings in a new vibe on the next bar, with a chord of its own', () => {
+      const preset = getPreset('darkTechno')
+      const s = new Sequencer({ preset, tonality: preset.tonality, seed: 1, params: makeParams() })
+      feel(s, { vibe: 'underground' })
+      const [first] = patterns(s, 1)
+      expect(first.harmony?.vibe).toBe('underground')
+      feel(s, { vibe: 'weird' })
+      const [second, third] = patterns(s, 2)
+      expect(second).toMatchObject({ bar: 1, barInPhrase: 1, harmony: { vibe: 'weird' } })
+      // The old pad may still ring, but the new vibe does not wait for the next change of chords.
+      expect(second.events.some((e) => e.instrument === 'atmos')).toBe(true)
+      expect(third.harmony).toEqual(second.harmony)
+    })
+
+    it('replaces only the melody when asked for a new hook, for the whole section', () => {
+      const [plain, asked] = [sequencer(), sequencer()]
+      for (const s of [plain, asked]) feel(s, { emotion: 'neutral' })
+      expect(patterns(asked, 1)).toEqual(patterns(plain, 1))
+      asked.newHook()
+      const before = patterns(plain, 11)
+      const after = patterns(asked, 11)
+      after.forEach((pattern, i) => {
+        expect(notes(pattern, false)).toEqual(notes(before[i], false))
+      })
+      expect(after.map((p) => notes(p, true))).not.toEqual(before.map((p) => notes(p, true)))
+      // Bars 4 and 8 are the same bar of the next phrases.
+      expect(notes(after[7], true)).toEqual(notes(after[3], true))
+    })
+
+    it('never answers with the same hook, and forgets the wishes on Stop', () => {
+      const s = sequencer(2)
+      feel(s, { emotion: 'optimism' })
+      const melody = () => JSON.stringify(patterns(s, 4).flatMap((p) => notes(p, true)))
+      const first = melody()
+      const heard = [first]
+      for (let i = 0; i < 6; i++) {
+        s.newHook()
+        heard.push(melody())
+        expect(heard.at(-1)).not.toBe(heard.at(-2))
+      }
+      s.reset()
+      expect(melody()).toBe(first)
+    })
   })
 
   it('waits for the next phrase before it changes the harmony, and leads there first', () => {

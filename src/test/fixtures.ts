@@ -100,7 +100,7 @@ export function makeDrive(override: Partial<InstrumentDrive> = {}): InstrumentDr
 }
 
 export function makeMood(override: Partial<MoodParams> = {}): MoodParams {
-  return { emotion: 'neutral', mood: 0, energy: 0.5, energyLevel: 2, surge: 0, development: 0, followMode: true, ...override }
+  return { emotion: 'neutral', mood: 0, energy: 0.5, energyLevel: 2, surge: 0, development: 0, followMode: true, vibe: 'pop', ...override }
 }
 
 export interface ParamsOverride extends Partial<Omit<MusicParams, 'drives'>> {

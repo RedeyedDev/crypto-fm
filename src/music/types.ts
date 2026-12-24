@@ -1,6 +1,7 @@
 import type { AssetId } from '../market/types'
 import type { EmotionId } from './mood/emotions'
 import type { PhraseHarmony } from './mood/harmony'
+import type { VibeId } from './mood/vibes'
 import type { Tonality } from './theory'
 
 /** Mixer channels. Five follow one asset each; `atmos` follows the market as a whole. */
@@ -74,6 +75,8 @@ export interface MoodParams {
   development: 0 | 1 | 2
   /** False keeps the scale chosen by hand; everything else still follows the mood. */
   followMode: boolean
+  /** Chosen by the listener, not by the market. */
+  vibe: VibeId
 }
 
 /** Everything the composer and the audio engine need to know about the market. */

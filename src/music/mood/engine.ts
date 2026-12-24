@@ -4,6 +4,8 @@ import type { MoodParams } from '../types'
 import { LEVELS } from '../types'
 import { classifyMood, emotionIndex, nextEmotion } from './emotions'
 import type { EmotionId } from './emotions'
+import { DEFAULT_VIBE } from './vibes'
+import type { VibeId } from './vibes'
 
 export interface MoodSettings {
   enabled: boolean
@@ -12,6 +14,8 @@ export interface MoodSettings {
   energySensitivity: number
   /** Whether the scale follows the mood, or stays as chosen by hand. */
   followMode: boolean
+  /** How catchy or strange the music is. The market has no say in it. */
+  vibe: VibeId
   /** Mood (-100..100) and Energy (0..100) set by hand. Only ever used with simulated data. */
   override: { mood: number; energy: number } | null
 }
@@ -21,6 +25,7 @@ export const DEFAULT_MOOD_SETTINGS: MoodSettings = {
   moodSensitivity: 1,
   energySensitivity: 1,
   followMode: true,
+  vibe: DEFAULT_VIBE,
   override: null,
 }
 
@@ -176,6 +181,7 @@ export class MoodEngine {
         surge: this.surge,
         development: this.development,
         followMode: settings.followMode,
+        vibe: settings.vibe,
       },
       report: {
         status,

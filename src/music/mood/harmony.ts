@@ -6,6 +6,8 @@ import { EMOTIONS, emotionIndex } from './emotions'
 import type { EmotionId } from './emotions'
 import { EXPRESSION } from './profiles'
 import type { MoodProfile } from './profiles'
+import { VIBES } from './vibes'
+import type { VibeId } from './vibes'
 
 /**
  * Harmony under the Mood Engine. All modes of a station share its tonic. When the
@@ -27,6 +29,8 @@ export interface PhraseHarmony {
   emotion: EmotionId
   /** The state it started from, only while the phrase leads from one to another. */
   from: EmotionId | null
+  /** The vibe the phrase is written in. */
+  vibe: VibeId
   bars: readonly HarmonyBar[]
 }
 
@@ -60,14 +64,16 @@ export function pivotDegrees(from: ScaleId, to: ScaleId): number[] {
   )
 }
 
-export function progressionForMood(profile: MoodProfile, emotion: EmotionId, development: number): readonly number[] {
-  const options = profile.progressions[emotion]
+/** The chord loop of a state: written by the genre, or by the vibe for the mode of that state. */
+export function progressionForMood(profile: MoodProfile, emotion: EmotionId, development: number, vibe: VibeId): readonly number[] {
+  const options = VIBES[vibe].loops?.[profile.modes[emotion]] ?? profile.progressions[emotion]
   return options[Math.min(Math.max(0, development), options.length - 1)]
 }
 
 /** Plans the chords of the next phrase, continuing from the previous one if there is one. */
 export function planHarmony(request: HarmonyRequest, previous: PhraseHarmony | null): PhraseHarmony {
   const { profile, tonality, mood } = request
+  const { vibe } = mood
   const key = (emotion: EmotionId) => tonalityFor(profile, tonality, emotion, mood.followMode)
   const lead = (bars: { tonality: Tonality; degree: number }[], emotion: EmotionId): HarmonyBar[] => {
     let voicing = previous?.bars[previous.bars.length - 1].voicing ?? null
@@ -75,19 +81,19 @@ export function planHarmony(request: HarmonyRequest, previous: PhraseHarmony | n
       // A chord that stays is held, not voiced again.
       const stays = i > 0 && bar.degree === bars[i - 1].degree && bar.tonality.scale === bars[i - 1].tonality.scale
       if (stays && voicing) return { ...bar, voicing }
-      const steps = fittingSteps(bar.tonality, bar.degree, EXPRESSION[emotion].voicing)
+      const steps = fittingSteps(bar.tonality, bar.degree, VIBES[vibe].voicing ?? EXPRESSION[emotion].voicing)
       voicing = voiceChord(bar.tonality, bar.degree, steps.slice(0, chordSize(mood, request.tensionLevel)), request.register, voicing)
       return { ...bar, voicing }
     })
   }
 
   if (!previous || previous.emotion === mood.emotion) {
-    const progression = progressionForMood(profile, mood.emotion, mood.development)
+    const progression = progressionForMood(profile, mood.emotion, mood.development, vibe)
     const bars = Array.from({ length: BARS_PER_PHRASE }, (_, bar) => ({
       tonality: key(mood.emotion),
       degree: progression[bar % progression.length],
     }))
-    return { emotion: mood.emotion, from: null, bars: lead(bars, mood.emotion) }
+    return { emotion: mood.emotion, from: null, vibe, bars: lead(bars, mood.emotion) }
   }
 
   const from = previous.emotion
@@ -101,7 +107,7 @@ export function planHarmony(request: HarmonyRequest, previous: PhraseHarmony | n
   const bars: { tonality: Tonality; degree: number }[] = []
   if (route.length === 1) {
     const [first, second = first] = pivots(old, key(arrival))
-    const home = progressionForMood(profile, from, 0)
+    const home = progressionForMood(profile, from, 0, vibe)
     bars.push({ tonality: old, degree: home[0] }, { tonality: old, degree: home[1] })
     // The stronger pull to the tonic comes last.
     bars.push({ tonality: key(arrival), degree: second }, { tonality: key(arrival), degree: first })
@@ -112,7 +118,7 @@ export function planHarmony(request: HarmonyRequest, previous: PhraseHarmony | n
     bars.push({ tonality: old, degree: 0 }, { tonality: middle, degree: enter })
     bars.push({ tonality: key(arrival), degree: approach }, { tonality: key(arrival), degree: leave })
   }
-  return { emotion: arrival, from, bars: lead(bars, arrival) }
+  return { emotion: arrival, from, vibe, bars: lead(bars, arrival) }
 }
 
 /** The states passed on the way, without the first and including the last. */
@@ -123,9 +129,9 @@ function statesBetween(from: EmotionId, to: EmotionId): EmotionId[] {
   return Array.from({ length: Math.abs(end - start) }, (_, i) => EMOTIONS[start + direction * (i + 1)])
 }
 
-/** Three notes in a calm market; tension and sudden bursts add the richer ones. */
+/** Three notes in a calm market; tension, sudden bursts and the vibe add the richer ones. */
 const chordSize = (mood: MoodParams, tensionLevel: number): number =>
-  3 + (tensionLevel >= 1 ? 1 : 0) + (tensionLevel >= 2 || mood.surge !== 0 ? 1 : 0)
+  Math.max(3, 3 + (tensionLevel >= 1 ? 1 : 0) + (tensionLevel >= 2 || mood.surge !== 0 ? 1 : 0) + VIBES[mood.vibe].richness)
 
 /** Semitones above the root that enrich any chord: second, fourth, fifth, sixth, minor seventh. */
 const COLOURS = [2, 5, 7, 9, 10]
