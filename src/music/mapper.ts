@@ -70,7 +70,7 @@ export interface MappingEvent {
 export interface MapperSettings {
   preset: PresetDefinition
   sensitivity: Sensitivity
-  /** When true the tempo follows market volatility; otherwise `manualBpm` is used. */
+  /** When true the tempo follows Market Energy, or volatility while the Mood Engine is off; otherwise `manualBpm` is used. */
   bpmAuto: boolean
   manualBpm: number
   /** Without it the Mood Engine is off. */

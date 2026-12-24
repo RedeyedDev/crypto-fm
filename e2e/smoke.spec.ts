@@ -166,6 +166,8 @@ test('changes preset, key and tempo while playing', async ({ page }) => {
   await expect(button(page, 'Scale follows market mood')).toHaveAttribute('aria-pressed', 'false')
   await expect(page.getByLabel('Scale', { exact: true })).toHaveValue('lydian')
   await page.getByLabel('Tempo', { exact: true }).fill('121')
+  await expect(button(page, 'Tempo follows market energy')).toHaveAttribute('aria-pressed', 'false')
+  await button(page, 'Mood Engine').click()
   await expect(button(page, 'Tempo follows market volatility')).toHaveAttribute('aria-pressed', 'false')
   await expect.poll(bpm).toBe(121)
   await expect.poll(() => level(page, 'perc')).toBeGreaterThan(0.05)

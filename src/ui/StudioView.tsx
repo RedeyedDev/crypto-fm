@@ -46,6 +46,7 @@ function Tempo() {
   const bpm = useStation((s) => s.params?.bpm ?? s.manualBpm)
   const auto = useStation((s) => s.bpmAuto)
   const manual = useStation((s) => s.manualBpm)
+  const moodEnabled = useStation((s) => s.mood.enabled)
   const [min, max] = getPreset(useStation((s) => s.presetId)).bpmRange
   const bar = useStation((s) => s.pattern?.bar ?? null)
   const step = useStation((s) => s.step)
@@ -63,7 +64,7 @@ function Tempo() {
       <div className="min-w-0 flex-1">
         <Toggle
           pressed={auto}
-          label="Tempo follows market volatility"
+          label={`Tempo follows market ${moodEnabled ? 'energy' : 'volatility'}`}
           on="border-market text-market"
           className="mb-1 h-9 w-full px-3 font-semibold whitespace-nowrap"
           onClick={() => station.setBpmAuto(!auto)}
