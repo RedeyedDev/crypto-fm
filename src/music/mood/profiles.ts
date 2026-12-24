@@ -14,7 +14,10 @@ export interface MoodProfile {
    * so a change always finds chords that belong to both.
    */
   modes: Record<EmotionId, ScaleId>
-  /** Chord roots per bar, from static to developed. The slow window decides how far the harmony develops. */
+  /**
+   * Chord roots per bar: one loop of four bars, from simple to developed. It starts on the
+   * tonic and ends on a chord that pulls back to it. The slow window decides how far it develops.
+   */
   progressions: Record<EmotionId, readonly (readonly number[])[]>
 }
 
@@ -23,13 +26,13 @@ export const DEVELOPMENT_LEVELS = 3
 /** The musical character of a state, shared by all genres. */
 export interface EmotionExpression {
   /**
-   * Chord as scale steps above its root, most important note first. Dense harmony adds
-   * the notes at the end.
+   * Chord as scale steps above its root, most important note first: the triad, then the
+   * colours that dense harmony adds. Colours that clash on a degree are skipped there.
    */
   voicing: readonly number[]
-  /** The same idea in close position for the arpeggiator. */
+  /** The triad and one colour in close position for the arpeggiator. */
   arpeggio: readonly number[]
-  /** Notes the bass may use besides those of the preset. */
+  /** Notes the bass may use besides the stable ones of the preset. */
   bass: readonly number[]
   /** -1 = phrases fall, 1 = phrases rise. */
   contour: number
@@ -48,11 +51,11 @@ export interface EmotionExpression {
 }
 
 export const EXPRESSION: Record<EmotionId, EmotionExpression> = {
-  // The flat ninth rubs against the root; narrow, short, hard-accented lines low down.
+  // Bare minor chords of the darkest mode; narrow, short, hard-accented lines low down.
   despair: {
-    voicing: [0, 9, 8, 4],
-    arpeggio: [0, 2, 4, 8],
-    bass: [1, 0],
+    voicing: [0, 9, 4, 8, 6],
+    arpeggio: [0, 2, 4, 6],
+    bass: [0, 7],
     contour: -0.6,
     steps: [1, 1, 1, 1, 3],
     register: -5,
@@ -64,7 +67,7 @@ export const EXPRESSION: Record<EmotionId, EmotionExpression> = {
   },
   // Minor sevenths and long, sinking phrases.
   melancholy: {
-    voicing: [0, 9, 4, 6],
+    voicing: [0, 9, 4, 6, 8],
     arpeggio: [0, 2, 4, 6],
     bass: [0, 4],
     contour: -1,
@@ -76,10 +79,10 @@ export const EXPRESSION: Record<EmotionId, EmotionExpression> = {
     contrast: 0.08,
     openHats: false,
   },
-  // Stacked fourths without a third: neither minor nor major. The motif keeps repeating.
+  // Added ninths, cool and open. The motif keeps repeating.
   neutral: {
-    voicing: [0, 3, 6, 4],
-    arpeggio: [0, 3, 4, 6],
+    voicing: [0, 9, 4, 8, 6],
+    arpeggio: [0, 2, 4, 6],
     bass: [0],
     contour: 0,
     steps: [1, 1, 2, 2],
@@ -92,9 +95,9 @@ export const EXPRESSION: Record<EmotionId, EmotionExpression> = {
   },
   // Added ninths and rising phrases.
   optimism: {
-    voicing: [0, 9, 8, 4],
+    voicing: [0, 9, 4, 8, 6],
     arpeggio: [0, 2, 4, 8],
-    bass: [4, 2],
+    bass: [4],
     contour: 0.8,
     steps: [1, 1, 2, 2],
     register: 2,
@@ -106,9 +109,9 @@ export const EXPRESSION: Record<EmotionId, EmotionExpression> = {
   },
   // Major sevenths, ninths and wide leaps high up.
   euphoria: {
-    voicing: [0, 9, 6, 8, 4],
-    arpeggio: [0, 2, 4, 6, 8],
-    bass: [4, 2, 7],
+    voicing: [0, 9, 4, 6, 8],
+    arpeggio: [0, 2, 4, 8],
+    bass: [4, 7],
     contour: 0.9,
     steps: [1, 2, 2, 3, 4],
     register: 5,

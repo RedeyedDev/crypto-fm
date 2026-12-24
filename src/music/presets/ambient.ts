@@ -24,16 +24,16 @@ export const ambient: PresetDefinition = {
     [0, 5, 1, 1],
     [0, 5, 1, 4],
   ],
-  // The widest emotional range: from a Phrygian drone to the I–II shimmer of Lydian.
+  // The widest emotional range, from Phrygian to the I–II shimmer of Lydian. Slow pads need slow chords.
   mood: {
     expression: 1,
     modes: { despair: 'phrygian', melancholy: 'minor', neutral: 'mixolydian', optimism: 'major', euphoria: 'lydian' },
     progressions: {
-      despair: [[0, 0, 0, 0], [0, 0, 1, 1], [0, 1, 0, 6]],
-      melancholy: [[0, 0, 5, 5], [0, 0, 3, 3], [0, 6, 5, 4]],
-      neutral: [[0, 0, 0, 0], [0, 0, 6, 6], [0, 0, 3, 6]],
-      optimism: [[0, 0, 3, 3], [0, 0, 5, 3], [0, 2, 3, 3]],
-      euphoria: [[0, 0, 1, 1], [0, 5, 1, 1], [0, 5, 1, 4]],
+      despair: [[0, 0, 1, 1], [0, 0, 5, 1], [0, 5, 3, 1]],
+      melancholy: [[0, 0, 5, 5], [0, 0, 5, 6], [0, 5, 2, 6]],
+      neutral: [[0, 0, 3, 3], [0, 0, 6, 3], [0, 4, 6, 3]],
+      optimism: [[0, 0, 5, 3], [0, 4, 5, 3], [0, 2, 5, 3]],
+      euphoria: [[0, 0, 1, 1], [0, 1, 2, 4], [0, 1, 6, 2]],
     },
   },
   drums: {

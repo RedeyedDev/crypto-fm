@@ -100,6 +100,17 @@ export function snapToChord(degree: number, rootDegree: number, tonality: Tonali
   return degree
 }
 
+/**
+ * Whether a note rubs against the triad on `rootDegree`: it lies a semitone above one of
+ * its notes, like the fourth over a major chord. Fine in passing, wrong when it is held.
+ */
+export function rubsAgainstChord(degree: number, rootDegree: number, tonality: Tonality): boolean {
+  const pitch = (d: number) => mod(degreeToMidi(tonality, d, 0), 12)
+  const triad = chordDegrees(rootDegree, 3).map(pitch)
+  const note = pitch(degree)
+  return !triad.includes(note) && triad.some((tone) => mod(note - tone, 12) === 1)
+}
+
 export function midiToFrequency(midi: number): number {
   return 440 * Math.pow(2, (midi - 69) / 12)
 }

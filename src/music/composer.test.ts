@@ -10,7 +10,7 @@ import type { EmotionId } from './mood/emotions'
 import type { PhraseHarmony } from './mood/harmony'
 import { PRESETS, getPreset } from './presets'
 import type { PresetDefinition } from './presets'
-import { SCALE_IDS, isInScale } from './theory'
+import { SCALE_IDS, degreeToMidi, isInScale } from './theory'
 import type { Tonality } from './theory'
 import { DRUM_MIDI, INSTRUMENTS, LEVELS, MAPPINGS, STEPS_PER_BAR, TENSION_LEVELS } from './types'
 import type { BarPattern, InstrumentId, NoteEvent } from './types'
@@ -475,16 +475,59 @@ describe('music under the Mood Engine', () => {
     }
   })
 
-  it('repeats the melody for a whole section while the market is neutral', () => {
-    const preset = getPreset('minimalTechno')
-    const lead = (emotion: EmotionId) => {
-      const bars = journey(preset, [emotion, emotion], { drives: { lead: { level: 4 } } })
-      return [bars.slice(0, 4), bars.slice(4)].map((phrase) => notesOf(phrase, 'lead').map((e) => e.step))
+  it('brings the melody back in the form A A B A, and never leaves it in Neutral', () => {
+    for (const preset of PRESETS) {
+      const form = (emotion: EmotionId) => {
+        const bars = journey(preset, Array<EmotionId>(5).fill(emotion), { drives: { lead: { level: 4 } } })
+        const phrases = [0, 1, 2, 3, 4].map((i) => notesOf(bars.slice(i * 4, i * 4 + 4), 'lead').map((e) => [e.step, e.midi]))
+        return phrases.map((phrase) => phrases.findIndex((other) => JSON.stringify(other) === JSON.stringify(phrase)))
+      }
+      expect(form('neutral'), preset.id).toEqual([0, 0, 0, 0, 4])
+      expect(form('optimism'), preset.id).toEqual([0, 0, 2, 0, 4])
     }
-    const [first, second] = lead('neutral')
-    expect(second).toEqual(first)
-    const [a, b] = lead('optimism')
-    expect(b).not.toEqual(a)
+  })
+
+  it('repeats a one-bar hook, and a busier market only adds notes to it', () => {
+    for (const preset of PRESETS) {
+      for (const emotion of EMOTIONS) {
+        const tune = (level: number) => {
+          const { notes } = createPhrase(context(preset, { mood: makeMood({ emotion }), drives: { lead: { level } } }), 0).lead
+          const bar = (index: number) => notes.filter((n) => Math.floor(n.step / 16) === index).map((n) => `${n.step % 16}:${n.degree}`)
+          return [bar(0), bar(1)]
+        }
+        const [first, second] = tune(4)
+        expect(first).toEqual(expect.arrayContaining(second))
+        expect(first.length - second.length).toBeLessThanOrEqual(1)
+        for (const level of [0, 1, 2, 3]) expect(first).toEqual(expect.arrayContaining(tune(level)[0]))
+      }
+    }
+  })
+
+  it('lets nothing rub against the chord', () => {
+    for (const preset of PRESETS) {
+      for (const state of MARKET_STATES) {
+        for (const pattern of journey(preset, EVERYTHING, state, 5)) {
+          const pitch = (step: number) => degreeToMidi(pattern.tonality, pattern.chordDegree + step, 0) + pattern.tonality.root
+          const triad = [0, 2, 4].map((step) => pitch(step) % 12)
+          for (const { drum, midi, instrument } of pattern.events) {
+            if (drum || triad.includes(midi % 12)) continue
+            const rubs = triad.some((tone) => (midi - tone + 120) % 12 === 1)
+            expect(rubs, `${preset.id} ${instrument} bar ${pattern.bar}`).toBe(false)
+          }
+        }
+      }
+    }
+  })
+
+  it('keeps the bass on root, fifth and octave, so the chords are heard', () => {
+    for (const preset of PRESETS) {
+      for (const pattern of journey(preset, EVERYTHING, { density: 1, allDrives: { level: 4, colorLevel: 2 } })) {
+        const tones = [0, 4].map((step) => (degreeToMidi(pattern.tonality, pattern.chordDegree + step, 0) + pattern.tonality.root) % 12)
+        const notes = notesOf([pattern], 'bass')
+        // The last note of a phrase leads back to the tonic.
+        for (const note of pattern.barInPhrase === 3 ? notes.slice(0, -1) : notes) expect(tones).toContain(note.midi % 12)
+      }
+    }
   })
 
   it('plays fills more often as energy rises, and none in genres without fills', () => {

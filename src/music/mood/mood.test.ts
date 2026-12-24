@@ -2,13 +2,13 @@ import { describe, expect, it } from 'vitest'
 import { makeMood, makeSentiment } from '../../test/fixtures'
 import type { SentimentOverride } from '../../test/fixtures'
 import { PRESETS, getPreset } from '../presets'
-import { SCALE_IDS, isInScale } from '../theory'
+import { SCALE_IDS, degreeToMidi, isInScale } from '../theory'
 import type { ScaleId } from '../theory'
 import { EMOTIONS, classifyMood, emotionIndex, nextEmotion } from './emotions'
 import type { EmotionId } from './emotions'
 import { DEFAULT_MOOD_CONFIG, DEFAULT_MOOD_SETTINGS, MoodEngine } from './engine'
 import type { MoodOutput, MoodSettings } from './engine'
-import { pivotDegrees, planHarmony, tonalityFor, voiceChord } from './harmony'
+import { fittingSteps, pivotDegrees, planHarmony, tonalityFor, voiceChord } from './harmony'
 import type { PhraseHarmony } from './harmony'
 import { DEVELOPMENT_LEVELS } from './profiles'
 import { moodTone, plainTone } from './tone'
@@ -161,8 +161,23 @@ describe('mood profiles', () => {
       expect(mood.progressions[emotion]).toHaveLength(DEVELOPMENT_LEVELS)
       for (const progression of mood.progressions[emotion]) {
         expect(progression).toHaveLength(4)
-        // Every phrase begins on the common tonic.
+        // Every phrase begins on the common tonic, goes somewhere, and ends on a chord that leads back.
         expect(progression[0]).toBe(0)
+        expect(new Set(progression).size).toBeGreaterThanOrEqual(2)
+        expect(progression[3]).not.toBe(0)
+      }
+    }
+  })
+
+  it('uses major and minor chords only, no diminished or augmented ones', () => {
+    for (const { id, mood } of PRESETS) {
+      for (const emotion of EMOTIONS) {
+        const tonality = { root: 0, scale: mood.modes[emotion] }
+        for (const degree of mood.progressions[emotion].flat()) {
+          const [root, third, fifth] = [0, 2, 4].map((step) => degreeToMidi(tonality, degree + step, 0))
+          expect(fifth - root, `${id} ${emotion} ${degree}`).toBe(7)
+          expect([3, 4]).toContain(third - root)
+        }
       }
     }
   })
@@ -213,6 +228,41 @@ describe('harmony planning', () => {
     const second = plan('minimalTechno', 'euphoria', first)
     expect(second).toMatchObject({ from: 'neutral', emotion: 'euphoria' })
     expect(plan('minimalTechno', 'euphoria', second).from).toBeNull()
+  })
+
+  it('states root, third and fifth of every chord and adds only colours that fit', () => {
+    for (const { id } of PRESETS) {
+      for (const emotion of EMOTIONS) {
+        for (const tensionLevel of [0, 1, 3]) {
+          for (const { tonality, degree, voicing } of plan(id, emotion, null, tensionLevel).bars) {
+            const root = degreeToMidi(tonality, degree, 0) + tonality.root
+            const intervals = new Set(voicing.map((midi) => (((midi - root) % 12) + 12) % 12))
+            const major = intervals.has(4)
+            expect(intervals.has(0) && intervals.has(7) && (major || intervals.has(3)), `${id} ${emotion} ${degree}`).toBe(true)
+            // No flat ninth, and a major seventh only over a major third.
+            expect(intervals.has(1)).toBe(false)
+            if (intervals.has(11)) expect(major).toBe(true)
+          }
+        }
+      }
+    }
+  })
+
+  it('leaves out a seventh or ninth where it would be sour', () => {
+    const all = [0, 9, 4, 6, 8]
+    expect(fittingSteps({ root: 0, scale: 'major' }, 0, all)).toEqual(all)
+    // The third degree of major and the first of Phrygian have a flat ninth.
+    expect(fittingSteps({ root: 0, scale: 'major' }, 2, all)).toEqual([0, 9, 4, 6])
+    expect(fittingSteps({ root: 0, scale: 'phrygian' }, 0, all)).toEqual([0, 9, 4, 6])
+    // Harmonic minor has a major seventh over its minor tonic.
+    expect(fittingSteps({ root: 0, scale: 'harmonicMinor' }, 0, all)).toEqual([0, 9, 4, 8])
+  })
+
+  it('holds a chord that stays for another bar', () => {
+    const { bars } = plan('darkTechno', 'neutral', null, 1)
+    expect(bars.map((b) => b.degree)).toEqual([0, 0, 5, 5])
+    expect(bars[1].voicing).toEqual(bars[0].voicing)
+    expect(bars[3].voicing).toEqual(bars[2].voicing)
   })
 
   it('leads the voices smoothly, also across a change of mood', () => {

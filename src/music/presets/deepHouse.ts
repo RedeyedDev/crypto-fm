@@ -24,16 +24,16 @@ export const deepHouse: PresetDefinition = {
     [0, 2, 3, 6],
     [0, 3, 6, 4],
   ],
-  // Soulful minor when dark, major sevenths when bright.
+  // Soulful loops with a new chord in every bar: circle of fifths when dark, I–vi–ii–V when bright.
   mood: {
     expression: 0.8,
     modes: { despair: 'harmonicMinor', melancholy: 'minor', neutral: 'dorian', optimism: 'mixolydian', euphoria: 'major' },
     progressions: {
-      despair: [[0, 0, 3, 4], [0, 5, 3, 4], [0, 3, 1, 4]],
-      melancholy: [[0, 0, 3, 3], [0, 5, 3, 3], [0, 6, 5, 4]],
-      neutral: [[0, 0, 0, 3], [0, 0, 3, 3], [0, 0, 6, 3]],
-      optimism: [[0, 0, 3, 3], [0, 3, 6, 3], [0, 6, 3, 4]],
-      euphoria: [[0, 0, 3, 4], [0, 5, 3, 4], [0, 5, 1, 4]],
+      despair: [[0, 3, 5, 4], [0, 5, 3, 4], [0, 4, 5, 4]],
+      melancholy: [[0, 3, 6, 2], [0, 5, 2, 6], [0, 5, 3, 4]],
+      neutral: [[0, 2, 4, 3], [0, 4, 2, 3], [0, 2, 6, 3]],
+      optimism: [[0, 5, 1, 3], [0, 1, 3, 6], [0, 4, 6, 3]],
+      euphoria: [[0, 5, 1, 4], [0, 2, 5, 3], [0, 5, 3, 4]],
     },
   },
   drums: {

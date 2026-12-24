@@ -146,9 +146,9 @@ A score exactly on a boundary belongs to the state nearer to Neutral. To change 
 
 | State | Harmony | Melody | Sound |
 |---|---|---|---|
-| Despair | Darkest mode, minor ninths | Low, narrow, short notes with hard accents | Dull, resonant at high energy, closed hi-hats |
+| Despair | Darkest mode, bare minor chords | Low, narrow, short notes with hard accents | Dull, resonant at high energy, closed hi-hats |
 | Melancholy | Minor sevenths | Long, falling phrases | Soft and muffled, closed hi-hats |
-| Neutral | Stacked fourths, neither major nor minor | One motif, repeated for a whole section | Close to the preset |
+| Neutral | Added ninths, cool and open | One hook, repeated for a whole section | Close to the preset |
 | Optimism | Brighter mode, added ninths | Rising phrases, more fifths in the bass | Opening treble and reverb |
 | Euphoria | Brightest mode, major sevenths and ninths | High, wide leaps | Bright and open |
 
@@ -161,7 +161,11 @@ Every genre has its own modes, chord progressions and strength of expression (`m
 | Minimal Techno | Phrygian | Minor | Dorian | Mixolydian | Major |
 | Deep House | Harmonic minor | Minor | Dorian | Mixolydian | Major |
 | Ambient | Phrygian | Minor | Mixolydian | Major | Lydian |
-| Dark Techno | Locrian | Phrygian | Minor | Dorian | Dorian |
+| Dark Techno | Phrygian | Harmonic minor | Minor | Dorian | Dorian |
+
+**Chord loops.** Every state of a genre has three loops of four bars, from simple to developed, made of major and minor chords only. A loop starts on the tonic and ends on a chord that pulls back to it, for example i–VI–III–VII (Cyberpunk, Melancholy), i–III–v–IV (Deep House, Neutral) or I–V–vi–IV (Minimal Techno, Euphoria). Sevenths and ninths are added only where they fit the chord.
+
+**Hook.** The melody is a one-bar figure that repeats while the chords change below it, and bends to each of them. A section of 16 bars has the form A A B A; in Neutral the hook stays the same throughout. Bassline, arpeggio and drums keep their pattern for the whole section, as long as the market does not ask for another one. The bass stays on root, fifth and octave, so the chords are easy to follow.
 | Cyberpunk | Phrygian | Minor | Dorian | Mixolydian | Lydian |
 
 **Transitions.** All modes of a station share one tonic. A new mood waits for the next phrase. That phrase begins in the old mode and moves to the new one through chords that belong to both, and the phrase after it opens on the tonic. One phrase crosses at most two states. Chord voices move as little as possible, common notes stay where they are, and no note rings into a mode it does not belong to. Filter, treble, reverb and tempo glide.
@@ -184,8 +188,8 @@ Studio has the sensitivities for mood and energy (×0 to ×2). Everything else i
 
 ### Musical rules
 
-- Music is written in 4-bar phrases. Pattern choices change at phrase boundaries; density and velocity follow from bar to bar.
-- Every pitch is built from degrees of the scale in use, chosen by the mood or by hand. Melody notes on strong beats and at phrase ends land on chord tones.
+- Music is written in 4-bar phrases, four to a section. Pattern choices change at phrase boundaries; density and velocity follow from bar to bar.
+- Every pitch is built from degrees of the scale in use, chosen by the mood or by hand. Melody notes on strong beats and at phrase ends land on chord tones. With the Mood Engine on, so do all that are held for an eighth or longer or would rub against the chord.
 - Optional notes have fixed thresholds. A busier market adds notes in a stable order instead of reshuffling the pattern.
 - Random choices come from a seeded generator. The seed is derived from the prices at the moment Play is pressed.
 - A pattern choice is held for at least 6 s, with hysteresis at the boundaries.

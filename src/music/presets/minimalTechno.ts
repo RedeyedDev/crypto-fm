@@ -25,16 +25,16 @@ export const minimalTechno: PresetDefinition = {
     [0, 0, 5, 5],
     [0, 0, 5, 6],
   ],
-  // Harmony stays sparse in every state; the mode carries the feeling, not big chord changes.
+  // The first half of a loop rests on the tonic, the second moves: hypnotic, but going somewhere.
   mood: {
     expression: 0.65,
     modes: { despair: 'phrygian', melancholy: 'minor', neutral: 'dorian', optimism: 'mixolydian', euphoria: 'major' },
     progressions: {
-      despair: [[0, 0, 0, 0], [0, 0, 0, 1], [0, 0, 1, 1]],
-      melancholy: [[0, 0, 0, 5], [0, 0, 5, 5], [0, 0, 6, 5]],
-      neutral: [[0, 0, 0, 0], [0, 0, 0, 6], [0, 0, 0, 3]],
-      optimism: [[0, 0, 0, 3], [0, 0, 3, 3], [0, 0, 6, 3]],
-      euphoria: [[0, 0, 3, 3], [0, 0, 3, 4], [0, 4, 3, 4]],
+      despair: [[0, 0, 5, 5], [0, 0, 5, 1], [0, 5, 3, 1]],
+      melancholy: [[0, 0, 5, 6], [0, 5, 2, 6], [0, 3, 5, 6]],
+      neutral: [[0, 0, 2, 3], [0, 6, 2, 3], [0, 2, 6, 3]],
+      optimism: [[0, 0, 6, 3], [0, 4, 6, 3], [0, 5, 6, 3]],
+      euphoria: [[0, 0, 5, 3], [0, 4, 5, 3], [0, 5, 3, 4]],
     },
   },
   drums: {

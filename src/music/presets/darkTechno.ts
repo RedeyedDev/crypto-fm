@@ -26,15 +26,16 @@ export const darkTechno: PresetDefinition = {
     [0, 1, 0, 5],
   ],
   // Stays dark: even its euphoria keeps the minor third and only gains the bright sixth of Dorian.
+  // The pad swells slowly, so the simple loops change chords every two bars.
   mood: {
     expression: 0.55,
-    modes: { despair: 'locrian', melancholy: 'phrygian', neutral: 'minor', optimism: 'dorian', euphoria: 'dorian' },
+    modes: { despair: 'phrygian', melancholy: 'harmonicMinor', neutral: 'minor', optimism: 'dorian', euphoria: 'dorian' },
     progressions: {
-      despair: [[0, 0, 0, 0], [0, 0, 0, 1], [0, 1, 0, 4]],
-      melancholy: [[0, 0, 0, 1], [0, 0, 1, 1], [0, 1, 0, 6]],
-      neutral: [[0, 0, 0, 0], [0, 0, 0, 6], [0, 0, 5, 6]],
-      optimism: [[0, 0, 0, 3], [0, 0, 3, 3], [0, 0, 6, 3]],
-      euphoria: [[0, 0, 3, 6], [0, 3, 6, 3], [0, 2, 3, 6]],
+      despair: [[0, 0, 1, 1], [0, 0, 5, 1], [0, 5, 6, 1]],
+      melancholy: [[0, 0, 5, 4], [0, 3, 5, 4], [0, 5, 3, 4]],
+      neutral: [[0, 0, 5, 5], [0, 0, 5, 6], [0, 5, 2, 6]],
+      optimism: [[0, 0, 3, 3], [0, 0, 2, 3], [0, 2, 6, 3]],
+      euphoria: [[0, 0, 6, 3], [0, 6, 2, 3], [0, 2, 6, 3]],
     },
   },
   drums: {

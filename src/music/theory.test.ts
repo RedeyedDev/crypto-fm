@@ -8,6 +8,7 @@ import {
   midiToFrequency,
   midiToName,
   quantizeToScale,
+  rubsAgainstChord,
   snapToChord,
   tonicNear,
 } from './theory'
@@ -99,6 +100,15 @@ describe('scale degrees', () => {
     expect(snapToChord(5, 0, A_MINOR)).toBe(4)
     expect(snapToChord(6, 0, A_MINOR)).toBe(7)
     expect(snapToChord(4, 0, A_MINOR)).toBe(4)
+  })
+
+  it('knows which notes rub against a chord', () => {
+    const rubbing = (root: number) => [0, 1, 2, 3, 4, 5, 6].filter((degree) => rubsAgainstChord(degree, root, A_MINOR))
+    // Over A minor only F, a semitone above E. Over F major only B♭ would, which is not in the scale.
+    expect(rubbing(0)).toEqual([5])
+    expect(rubbing(5)).toEqual([])
+    // Over G major C, a semitone above B.
+    expect(rubbing(6)).toEqual([2])
   })
 
   it('names and tunes notes', () => {

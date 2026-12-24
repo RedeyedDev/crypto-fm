@@ -71,8 +71,12 @@ export function planHarmony(request: HarmonyRequest, previous: PhraseHarmony | n
   const key = (emotion: EmotionId) => tonalityFor(profile, tonality, emotion, mood.followMode)
   const lead = (bars: { tonality: Tonality; degree: number }[], emotion: EmotionId): HarmonyBar[] => {
     let voicing = previous?.bars[previous.bars.length - 1].voicing ?? null
-    return bars.map((bar) => {
-      voicing = voiceChord(bar.tonality, bar.degree, chordSteps(emotion, mood, request.tensionLevel), request.register, voicing)
+    return bars.map((bar, i) => {
+      // A chord that stays is held, not voiced again.
+      const stays = i > 0 && bar.degree === bars[i - 1].degree && bar.tonality.scale === bars[i - 1].tonality.scale
+      if (stays && voicing) return { ...bar, voicing }
+      const steps = fittingSteps(bar.tonality, bar.degree, EXPRESSION[emotion].voicing)
+      voicing = voiceChord(bar.tonality, bar.degree, steps.slice(0, chordSize(mood, request.tensionLevel)), request.register, voicing)
       return { ...bar, voicing }
     })
   }
@@ -120,9 +124,27 @@ function statesBetween(from: EmotionId, to: EmotionId): EmotionId[] {
 }
 
 /** Three notes in a calm market; tension and sudden bursts add the richer ones. */
-function chordSteps(emotion: EmotionId, mood: MoodParams, tensionLevel: number): readonly number[] {
-  const { voicing } = EXPRESSION[emotion]
-  return voicing.slice(0, 3 + (tensionLevel >= 1 ? 1 : 0) + (tensionLevel >= 2 || mood.surge !== 0 ? 1 : 0))
+const chordSize = (mood: MoodParams, tensionLevel: number): number =>
+  3 + (tensionLevel >= 1 ? 1 : 0) + (tensionLevel >= 2 || mood.surge !== 0 ? 1 : 0)
+
+/** Semitones above the root that enrich any chord: second, fourth, fifth, sixth, minor seventh. */
+const COLOURS = [2, 5, 7, 9, 10]
+const MAJOR_THIRD = 4
+const MAJOR_SEVENTH = 11
+
+/**
+ * The steps that sound good on this chord. Root, third and fifth always do. The same
+ * seventh or ninth is lush on one degree of a mode and sour on the next, so the sour
+ * ones are left out: flat ninths, and major sevenths over a minor third.
+ */
+export function fittingSteps(tonality: Tonality, degree: number, steps: readonly number[]): number[] {
+  const length = scaleLength(tonality)
+  const above = (step: number) => (((degreeToMidi(tonality, degree + step, 0) - degreeToMidi(tonality, degree, 0)) % 12) + 12) % 12
+  return steps.filter((step) => {
+    if ([0, 2, 4].includes(step % length)) return true
+    const interval = above(step)
+    return COLOURS.includes(interval) || (interval === MAJOR_SEVENTH && above(2) === MAJOR_THIRD)
+  })
 }
 
 /**
