@@ -59,7 +59,7 @@ Tone transport ── every sixteenth ──► ToneEngine.tick() ──► Sequ
 | Filter, treble, reverb, panning, fading of a stale coin | next beat, gliding over one beat (`applyContinuous`) |
 | Density, note velocities, silence of a stale instrument (`presence` below 0.05) | next bar |
 | Preset, key, scale | next bar, with a fresh phrase |
-| Vibe | next bar: the phrase is written again from there and continues the harmony before it (`Sequencer.nextPhrase`) |
+| Vibe, Mood Engine on or off | next bar: the phrase is written again from there and continues the harmony before it (`Sequencer.nextPhrase`) |
 | New hook | next bar, only the melody (`withNewMelody`) |
 | Pattern choices (`level`, `direction`, `colorLevel`), tension, mood | next 4-bar phrase |
 

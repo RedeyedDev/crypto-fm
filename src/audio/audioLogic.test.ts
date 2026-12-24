@@ -275,6 +275,17 @@ describe('Sequencer', () => {
       expect(third.harmony).toEqual(second.harmony)
     })
 
+    it('does not wait for the next phrase when the Mood Engine joins or leaves', () => {
+      const s = sequencer()
+      const [silent] = patterns(s, 1)
+      expect(silent.harmony).toBeNull()
+      // Play was pressed before the first market data arrived.
+      feel(s, { vibe: 'epic' })
+      expect(patterns(s, 1)[0]).toMatchObject({ bar: 1, harmony: { vibe: 'epic' } })
+      s.setParams(makeParams())
+      expect(patterns(s, 1)[0]).toMatchObject({ bar: 2, harmony: null })
+    })
+
     it('replaces only the melody when asked for a new hook, for the whole section', () => {
       const [plain, asked] = [sequencer(), sequencer()]
       for (const s of [plain, asked]) feel(s, { emotion: 'neutral' })

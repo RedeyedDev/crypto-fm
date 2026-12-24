@@ -122,8 +122,9 @@ export class Sequencer {
     const index = Math.floor(bar / BARS_PER_PHRASE)
     const current = this.phrase
     const { mood } = this.ctx.params
-    // The market waits for the next phrase. A vibe chosen by hand is heard on the next bar.
-    const newVibe = Boolean(current?.harmony && mood && current.harmony.vibe !== mood.vibe)
+    // The market waits for the next phrase. A vibe chosen by hand is heard on the next bar, and so is
+    // the Mood Engine itself: switched on or off, or without market data until just now.
+    const newVibe = current?.harmony?.vibe !== mood?.vibe
     let phrase = current
     if (!phrase || phrase.index !== index || this.phraseDirty || newVibe) {
       if (current?.index !== index) this.before = this.harmony
